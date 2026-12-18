@@ -82,6 +82,8 @@ export const useCategoryStore = defineStore('category', () => {
       }
     }
 
+    await useTransactionStore().refreshActive();
+
     return { data, error: null };
   }
 
@@ -109,6 +111,8 @@ export const useCategoryStore = defineStore('category', () => {
       }
     }
 
+    await useTransactionStore().refreshActive();
+
     return { data, error: null };
   }
 
@@ -123,6 +127,8 @@ export const useCategoryStore = defineStore('category', () => {
     }
 
     categories.value = categories.value.filter((c) => c.id !== id);
+    await useTransactionStore().refreshActive();
+
     return { success: true, error: null };
   }
 
