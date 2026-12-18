@@ -21,6 +21,7 @@ import type {
   CreateCategoryPayload,
   TransactionType,
   UpdateCategoryPayload,
+  UpdateProfilePayload,
 } from '~/types';
 import {
   CATEGORY_COLORS,
@@ -371,10 +372,23 @@ function cancelEditingProfile() {
 }
 
 async function handleUpdateProfile() {
-  const name = profileForm.name.trim();
-  const username = profileForm.username.trim();
-  if (!name || !username) {
+  const trimmedName = profileForm.name.trim();
+  const trimmedUsername = profileForm.username.trim();
+  if (!trimmedName || !trimmedUsername) {
     securityError.value = 'Name and username are required.';
+    return;
+  }
+
+  const payload: UpdateProfilePayload = {};
+  if (trimmedName !== (authStore.user?.name ?? '')) {
+    payload.name = trimmedName;
+  }
+  if (trimmedUsername !== (authStore.user?.username ?? '')) {
+    payload.username = trimmedUsername;
+  }
+
+  if (Object.keys(payload).length === 0) {
+    isEditingProfile.value = false;
     return;
   }
 
@@ -382,7 +396,7 @@ async function handleUpdateProfile() {
   securitySuccess.value = null;
   profileLoading.value = true;
 
-  const result = await authStore.updateProfile({ name, username });
+  const result = await authStore.updateProfile(payload);
 
   profileLoading.value = false;
 
