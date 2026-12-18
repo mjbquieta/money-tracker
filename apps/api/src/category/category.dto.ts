@@ -1,49 +1,105 @@
-import { IsEnum, IsNumber, IsOptional, IsPositive, IsString, MaxLength, Min, MinLength } from 'class-validator';
-import { Type } from 'class-transformer';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { TransactionType } from '@prisma/client';
+import { Transform } from 'class-transformer';
+import {
+  IsEnum,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsPositive,
+  IsString,
+  Matches,
+  MaxLength,
+  ValidateIf,
+} from 'class-validator';
 
-enum DefaultCategory {
-  BILLS = 'BILLS',
-  FOOD = 'FOOD',
-  TRANSPORT = 'TRANSPORT',
-  SAVINGS = 'SAVINGS',
-  ENTERTAINMENT = 'ENTERTAINMENT',
+const HEX_COLOR_REGEX = /^#[0-9A-Fa-f]{6}$/;
+
+function trimString({ value }: { value: unknown }): unknown {
+  return typeof value === 'string' ? value.trim() : value;
 }
 
-class CreateCategoryDto {
+function parseOptionalNumber({ value }: { value: unknown }): unknown {
+  if (value === null || value === undefined || value === '') {
+    return value === '' ? undefined : value;
+  }
+  return typeof value === 'number' ? value : Number(value);
+}
+
+export class CategoryQueryDto {
+  @ApiPropertyOptional({ enum: TransactionType })
+  @IsOptional()
+  @IsEnum(TransactionType)
+  type?: TransactionType;
+}
+
+export class CreateCategoryDto {
+  @ApiProperty({ example: 'Coffee' })
+  @Transform(trimString)
   @IsString()
-  @MinLength(2)
+  @IsNotEmpty()
   @MaxLength(50)
   name: string;
 
-  @IsOptional()
-  @IsString()
-  @MaxLength(200)
-  description?: string;
+  @ApiProperty({ enum: TransactionType, example: TransactionType.EXPENSE })
+  @IsEnum(TransactionType)
+  type: TransactionType;
 
+  @ApiProperty({ example: '#F59E0B' })
+  @Transform(trimString)
+  @IsString()
+  @Matches(HEX_COLOR_REGEX, {
+    message: 'color must be a valid 6-digit hex color (e.g. #34D399)',
+  })
+  color: string;
+
+  @ApiProperty({ example: 'utensils' })
+  @Transform(trimString)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  icon: string;
+
+  @ApiPropertyOptional({ nullable: true, example: 500 })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(parseOptionalNumber)
+  @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsNumber()
   @IsPositive()
-  spendingLimit?: number;
+  monthlyLimit?: number | null;
 }
 
-class UpdateCategoryDto {
+export class UpdateCategoryDto {
+  @ApiPropertyOptional({ example: 'Dining Out' })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
-  @MinLength(2)
+  @IsNotEmpty()
   @MaxLength(50)
   name?: string;
 
+  @ApiPropertyOptional({ example: '#34D399' })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
-  @MaxLength(200)
-  description?: string;
+  @Matches(HEX_COLOR_REGEX, {
+    message: 'color must be a valid 6-digit hex color (e.g. #34D399)',
+  })
+  color?: string;
 
+  @ApiPropertyOptional({ example: 'shopping-bag' })
   @IsOptional()
-  @Type(() => Number)
-  @IsNumber()
-  @Min(0)
-  spendingLimit?: number | null;
-}
+  @Transform(trimString)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  icon?: string;
 
-export { CreateCategoryDto, UpdateCategoryDto, DefaultCategory };
+  @ApiPropertyOptional({ nullable: true, example: 300 })
+  @IsOptional()
+  @Transform(parseOptionalNumber)
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @IsNumber()
+  @IsPositive()
+  monthlyLimit?: number | null;
+}
