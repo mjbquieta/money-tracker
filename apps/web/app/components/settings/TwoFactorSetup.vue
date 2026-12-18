@@ -1,45 +1,51 @@
 <script setup lang="ts">
 import {
+  CheckIcon,
+  ClipboardDocumentIcon,
   ShieldCheckIcon,
   ShieldExclamationIcon,
-  ClipboardDocumentIcon,
-  CheckIcon,
 } from '@heroicons/vue/24/outline';
 import type {
+  BackupCodesResponse,
   TwoFactorSetupResponse,
   TwoFactorVerifyResponse,
-  BackupCodesResponse,
 } from '~/types';
 
 const api = useApi();
+const authStore = useAuthStore();
 
-// State
-const is2FAEnabled = ref(false);
+const is2FAEnabled = ref(Boolean(authStore.user?.isTwoFactorEnabled));
 const step = ref<'idle' | 'qr' | 'verify' | 'backup' | 'disable'>('idle');
 const loading = ref(false);
-const error = ref<string | null>(null);
+const error = ref<string | string[] | null>(null);
 
-// Setup data
 const setupData = ref<TwoFactorSetupResponse | null>(null);
 const verifyCode = ref('');
 const backupCodes = ref<string[]>([]);
 const copiedCodes = ref(false);
 
-// Disable form
 const disablePassword = ref('');
 const disableCode = ref('');
 
-// Check 2FA status
-async function checkStatus() {
-  // We can infer from the user object — if isTwoFactorEnabled is present
-  // For now, try to generate backup codes — if it fails with "not enabled", it's off
-  // Simpler: just try the setup endpoint
-  const { data } = await api.post<TwoFactorSetupResponse>('/api/v1/auth/2fa/setup', {});
-  if (data) {
-    // Setup was initiated — 2FA is not enabled
-    setupData.value = data;
-    step.value = 'qr';
-    is2FAEnabled.value = false;
+watch(
+  () => authStore.user?.isTwoFactorEnabled,
+  (val) => {
+    if (typeof val === 'boolean' && step.value === 'idle') {
+      is2FAEnabled.value = val;
+    }
+  },
+);
+
+function syncTwoFactorFlag(enabled: boolean) {
+  is2FAEnabled.value = enabled;
+  if (authStore.user) {
+    authStore.user = {
+      ...authStore.user,
+      isTwoFactorEnabled: enabled,
+    };
+    if (import.meta.client) {
+      localStorage.setItem('user', JSON.stringify(authStore.user));
+    }
   }
 }
 
@@ -55,17 +61,14 @@ async function startSetup() {
   loading.value = false;
 
   if (apiError) {
-    if (
-      typeof apiError.message === 'string' &&
-      apiError.message.includes('already enabled')
-    ) {
-      is2FAEnabled.value = true;
+    const msg = Array.isArray(apiError.message)
+      ? apiError.message[0]
+      : apiError.message;
+    if (typeof msg === 'string' && msg.includes('already enabled')) {
+      syncTwoFactorFlag(true);
       return;
     }
-    error.value =
-      typeof apiError.message === 'string'
-        ? apiError.message
-        : apiError.message[0];
+    error.value = apiError.message;
     return;
   }
 
@@ -76,55 +79,50 @@ async function startSetup() {
 }
 
 async function verifySetup() {
-  if (!verifyCode.value.trim()) return;
+  const code = verifyCode.value.trim();
+  if (code.length !== 6) return;
 
   loading.value = true;
   error.value = null;
 
   const { data, error: apiError } = await api.post<TwoFactorVerifyResponse>(
     '/api/v1/auth/2fa/verify',
-    { code: verifyCode.value.trim() },
+    { code },
   );
 
   loading.value = false;
 
   if (apiError) {
-    error.value =
-      typeof apiError.message === 'string'
-        ? apiError.message
-        : apiError.message[0];
+    error.value = apiError.message;
     return;
   }
 
   if (data) {
-    is2FAEnabled.value = true;
+    syncTwoFactorFlag(true);
     backupCodes.value = data.backupCodes;
     step.value = 'backup';
   }
 }
 
 async function handleDisable() {
-  if (!disablePassword.value || !disableCode.value) return;
+  if (!disablePassword.value || disableCode.value.trim().length !== 6) return;
 
   loading.value = true;
   error.value = null;
 
   const { error: apiError } = await api.post('/api/v1/auth/2fa/disable', {
     password: disablePassword.value,
-    code: disableCode.value,
+    code: disableCode.value.trim(),
   });
 
   loading.value = false;
 
   if (apiError) {
-    error.value =
-      typeof apiError.message === 'string'
-        ? apiError.message
-        : apiError.message[0];
+    error.value = apiError.message;
     return;
   }
 
-  is2FAEnabled.value = false;
+  syncTwoFactorFlag(false);
   step.value = 'idle';
   disablePassword.value = '';
   disableCode.value = '';
@@ -141,10 +139,7 @@ async function regenerateBackupCodes() {
   loading.value = false;
 
   if (apiError) {
-    error.value =
-      typeof apiError.message === 'string'
-        ? apiError.message
-        : apiError.message[0];
+    error.value = apiError.message;
     return;
   }
 
@@ -154,9 +149,11 @@ async function regenerateBackupCodes() {
   }
 }
 
-function copyBackupCodes() {
+async function copyBackupCodes() {
   const text = backupCodes.value.join('\n');
-  navigator.clipboard.writeText(text);
+  if (import.meta.client && navigator.clipboard) {
+    await navigator.clipboard.writeText(text);
+  }
   copiedCodes.value = true;
   setTimeout(() => {
     copiedCodes.value = false;
@@ -168,113 +165,134 @@ function finishSetup() {
   backupCodes.value = [];
   setupData.value = null;
   verifyCode.value = '';
+  error.value = null;
+}
+
+function cancelDisable() {
+  step.value = 'idle';
+  disablePassword.value = '';
+  disableCode.value = '';
+  error.value = null;
 }
 </script>
 
 <template>
-  <div>
-    <div class="flex items-center justify-between mb-4">
+  <div class="space-y-4">
+    <div class="flex flex-wrap items-start justify-between gap-3">
       <div class="flex items-center gap-3">
         <div
-          class="w-10 h-10 rounded-lg flex items-center justify-center"
+          class="w-9 h-9 rounded-xl border flex items-center justify-center flex-shrink-0"
           :class="
             is2FAEnabled
-              ? 'bg-green-50 dark:bg-green-900/30'
-              : 'bg-secondary-100 dark:bg-secondary-700'
+              ? 'bg-mint-500/10 border-mint-500/25 text-mint-600 dark:text-mint-400'
+              : 'bg-[var(--bg-elevated)] border-hairline text-[var(--text-secondary)]'
           "
         >
-          <ShieldCheckIcon
-            v-if="is2FAEnabled"
-            class="w-5 h-5 text-green-600 dark:text-green-400"
-          />
-          <ShieldExclamationIcon
-            v-else
-            class="w-5 h-5 text-secondary-500 dark:text-secondary-400"
-          />
+          <ShieldCheckIcon v-if="is2FAEnabled" class="w-4 h-4" />
+          <ShieldExclamationIcon v-else class="w-4 h-4" />
         </div>
         <div>
-          <h3 class="text-lg font-semibold text-secondary-900 dark:text-secondary-100">
+          <h3 class="text-sm font-semibold text-[var(--text-primary)]">
             Two-Factor Authentication
           </h3>
-          <p class="text-sm text-secondary-500 dark:text-secondary-400">
+          <p class="text-xs text-[var(--text-secondary)] mt-0.5">
             {{
               is2FAEnabled
-                ? 'Your account is protected with 2FA'
-                : 'Add an extra layer of security'
+                ? 'Your account is protected with an authenticator app'
+                : 'Require a 6-digit verification code when signing in'
             }}
           </p>
         </div>
       </div>
 
       <span
-        v-if="is2FAEnabled"
-        class="px-3 py-1 text-xs font-medium bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 rounded-full"
+        :class="[
+          'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border',
+          is2FAEnabled
+            ? 'bg-mint-500/10 border-mint-500/25 text-mint-600 dark:text-mint-400'
+            : 'bg-[var(--bg-elevated)] border-hairline text-[var(--text-muted)]',
+        ]"
       >
-        Enabled
+        {{ is2FAEnabled ? 'Enabled' : 'Not enabled' }}
       </span>
     </div>
 
-    <UiBaseAlert v-if="error" type="error" :message="error" class="mb-4" />
+    <UiBaseAlert v-if="error" type="error" :message="error" />
 
     <!-- Idle State: Not Enabled -->
     <div v-if="step === 'idle' && !is2FAEnabled">
       <button
-        class="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white rounded-lg transition-all shadow-card hover:shadow-card-hover font-medium disabled:opacity-50"
+        type="button"
+        class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-mint-500 hover:bg-mint-400 text-obsidian-950 transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60 disabled:opacity-50"
         :disabled="loading"
         @click="startSetup"
       >
         <span
           v-if="loading"
-          class="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"
-        ></span>
-        Enable Two-Factor Authentication
+          class="w-3.5 h-3.5 border-2 border-obsidian-950/30 border-t-obsidian-950 rounded-full animate-spin"
+        />
+        <span>Enable Two-Factor Authentication</span>
       </button>
     </div>
 
     <!-- Idle State: Enabled -->
-    <div v-if="step === 'idle' && is2FAEnabled" class="flex gap-3">
+    <div v-if="step === 'idle' && is2FAEnabled" class="flex flex-wrap gap-2.5">
       <button
-        class="px-4 py-2 text-sm text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/30 border border-primary-200 dark:border-primary-700 rounded-lg transition-colors font-medium"
+        type="button"
+        class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)] border border-hairline hover:border-hairline-hover text-[var(--text-primary)] transition-colors duration-150 disabled:opacity-50"
+        :disabled="loading"
         @click="regenerateBackupCodes"
       >
         Regenerate Backup Codes
       </button>
       <button
-        class="px-4 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 border border-red-200 dark:border-red-700 rounded-lg transition-colors font-medium"
-        @click="step = 'disable'"
+        type="button"
+        class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium bg-coral-500/10 hover:bg-coral-500/15 border border-coral-500/25 text-coral-600 dark:text-coral-400 transition-colors duration-150"
+        @click="step = 'disable'; error = null"
       >
         Disable 2FA
       </button>
     </div>
 
     <!-- Step 1: QR Code -->
-    <div v-if="step === 'qr' && setupData" class="space-y-4">
-      <p class="text-sm text-secondary-600 dark:text-secondary-300">
-        Scan this QR code with your authenticator app (Google Authenticator, Authy, etc.):
+    <div
+      v-if="step === 'qr' && setupData"
+      class="p-4 rounded-xl bg-[var(--bg-canvas)] border border-hairline space-y-4"
+    >
+      <p class="text-xs text-[var(--text-secondary)]">
+        Scan this QR code with your authenticator app (1Password, Google Authenticator, Authy):
       </p>
       <div class="flex justify-center">
-        <div class="p-4 bg-white rounded-xl inline-block">
+        <div class="p-3 bg-white rounded-xl border border-hairline inline-block">
           <img
             :src="setupData.qrCodeDataUrl"
             alt="2FA QR Code"
-            class="w-48 h-48"
+            class="w-44 h-44"
           />
         </div>
       </div>
-      <div class="text-center">
-        <p class="text-xs text-secondary-500 dark:text-secondary-400 mb-1">
-          Or enter this key manually:
+      <div class="text-center space-y-1">
+        <p class="text-[11px] text-[var(--text-muted)]">
+          Or enter this setup key manually:
         </p>
         <code
-          class="text-sm font-mono bg-secondary-100 dark:bg-secondary-700 px-3 py-1.5 rounded-lg text-secondary-900 dark:text-secondary-100 select-all"
+          class="inline-block text-xs font-mono bg-[var(--bg-surface)] border border-hairline px-3 py-1.5 rounded-lg text-[var(--text-primary)] select-all"
         >
           {{ setupData.secret }}
         </code>
       </div>
-      <div class="flex justify-center pt-2">
+      <div class="flex items-center justify-end gap-2.5 pt-1">
         <button
-          class="px-5 py-2.5 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white rounded-lg transition-all font-medium"
-          @click="step = 'verify'"
+          type="button"
+          class="px-3.5 py-2 rounded-xl text-xs font-medium bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-hairline text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150"
+          @click="finishSetup"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          class="px-4 py-2 rounded-xl text-xs font-semibold bg-mint-500 hover:bg-mint-400 text-obsidian-950 transition-colors duration-150"
+          @click="step = 'verify'; error = null"
         >
           I've scanned the code
         </button>
@@ -282,71 +300,85 @@ function finishSetup() {
     </div>
 
     <!-- Step 2: Verify -->
-    <div v-if="step === 'verify'" class="space-y-4">
-      <p class="text-sm text-secondary-600 dark:text-secondary-300">
-        Enter the 6-digit code from your authenticator app to confirm setup:
-      </p>
-      <input
-        v-model="verifyCode"
-        type="text"
-        placeholder="000000"
-        maxlength="6"
-        autocomplete="one-time-code"
-        class="w-full px-4 py-3 border border-secondary-200 dark:border-secondary-600 rounded-xl bg-white dark:bg-secondary-700 text-secondary-900 dark:text-secondary-100 text-center text-2xl tracking-widest font-mono focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-        @keyup.enter="verifySetup"
-      />
-      <div class="flex gap-3">
-        <button
-          class="flex-1 px-5 py-2.5 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white rounded-lg transition-all font-medium disabled:opacity-50"
-          :disabled="loading || verifyCode.length !== 6"
-          @click="verifySetup"
+    <form
+      v-if="step === 'verify'"
+      class="p-4 rounded-xl bg-[var(--bg-canvas)] border border-hairline space-y-4"
+      @submit.prevent="verifySetup"
+    >
+      <div>
+        <label
+          for="twofa-verify-code"
+          class="block text-xs font-medium text-[var(--text-secondary)] mb-2"
         >
-          <span
-            v-if="loading"
-            class="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin inline-block mr-2"
-          ></span>
-          Verify & Enable
-        </button>
+          Enter the 6-digit code from your authenticator app
+        </label>
+        <input
+          id="twofa-verify-code"
+          v-model="verifyCode"
+          type="text"
+          inputmode="numeric"
+          placeholder="000000"
+          maxlength="6"
+          autocomplete="one-time-code"
+          class="w-full px-4 py-2.5 rounded-xl bg-[var(--bg-surface)] border border-hairline text-[var(--text-primary)] text-center text-xl tracking-[0.25em] font-mono tabular-nums focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
+        />
+      </div>
+      <div class="flex items-center justify-end gap-2.5">
         <button
-          class="px-4 py-2.5 text-secondary-600 dark:text-secondary-400 hover:bg-secondary-100 dark:hover:bg-secondary-700 border border-secondary-200 dark:border-secondary-600 rounded-lg transition-colors font-medium"
-          @click="step = 'qr'"
+          type="button"
+          class="px-3.5 py-2 rounded-xl text-xs font-medium bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-hairline text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150"
+          @click="step = 'qr'; error = null"
         >
           Back
         </button>
+        <button
+          type="submit"
+          class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-mint-500 hover:bg-mint-400 text-obsidian-950 transition-colors duration-150 disabled:opacity-50"
+          :disabled="loading || verifyCode.trim().length !== 6"
+        >
+          <span
+            v-if="loading"
+            class="w-3.5 h-3.5 border-2 border-obsidian-950/30 border-t-obsidian-950 rounded-full animate-spin"
+          />
+          <span>Verify &amp; Enable</span>
+        </button>
       </div>
-    </div>
+    </form>
 
     <!-- Step 3: Backup Codes -->
-    <div v-if="step === 'backup'" class="space-y-4">
+    <div
+      v-if="step === 'backup'"
+      class="p-4 rounded-xl bg-[var(--bg-canvas)] border border-hairline space-y-4"
+    >
       <div
-        class="p-4 bg-warning-50 dark:bg-warning-900/20 border border-warning-200 dark:border-warning-700 rounded-xl"
+        class="px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs font-medium text-amber-600 dark:text-amber-400"
       >
-        <p class="text-sm font-medium text-warning-700 dark:text-warning-400">
-          Save these backup codes in a safe place. Each code can only be used once.
-        </p>
+        Save these recovery codes in a safe place. Each code can only be used once.
       </div>
-      <div
-        class="grid grid-cols-2 gap-2 p-4 bg-secondary-50 dark:bg-secondary-700/50 rounded-xl font-mono text-sm"
-      >
+
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 font-mono text-xs tabular-nums">
         <div
           v-for="(bcode, index) in backupCodes"
           :key="index"
-          class="px-3 py-1.5 bg-white dark:bg-secondary-600 rounded text-center text-secondary-900 dark:text-secondary-100"
+          class="px-2.5 py-2 rounded-lg bg-[var(--bg-surface)] border border-hairline text-center text-[var(--text-primary)] select-all"
         >
           {{ bcode }}
         </div>
       </div>
-      <div class="flex gap-3">
+
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
         <button
-          class="flex items-center gap-2 px-4 py-2 text-sm text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/30 border border-primary-200 dark:border-primary-700 rounded-lg transition-colors font-medium"
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-hairline text-[var(--text-primary)] transition-colors duration-150"
           @click="copyBackupCodes"
         >
-          <CheckIcon v-if="copiedCodes" class="w-4 h-4 text-green-500" />
-          <ClipboardDocumentIcon v-else class="w-4 h-4" />
-          {{ copiedCodes ? 'Copied!' : 'Copy All' }}
+          <CheckIcon v-if="copiedCodes" class="w-3.5 h-3.5 text-mint-500" />
+          <ClipboardDocumentIcon v-else class="w-3.5 h-3.5 text-[var(--text-secondary)]" />
+          <span>{{ copiedCodes ? 'Copied' : 'Copy all' }}</span>
         </button>
         <button
-          class="flex-1 px-5 py-2.5 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white rounded-lg transition-all font-medium"
+          type="button"
+          class="px-4 py-2 rounded-xl text-xs font-semibold bg-mint-500 hover:bg-mint-400 text-obsidian-950 transition-colors duration-150"
           @click="finishSetup"
         >
           I've saved my codes
@@ -355,58 +387,72 @@ function finishSetup() {
     </div>
 
     <!-- Disable 2FA Form -->
-    <div v-if="step === 'disable'" class="space-y-4">
-      <p class="text-sm text-secondary-600 dark:text-secondary-300">
-        Enter your password and a 2FA code to disable two-factor authentication:
+    <form
+      v-if="step === 'disable'"
+      class="p-4 rounded-xl bg-[var(--bg-canvas)] border border-hairline space-y-3.5"
+      @submit.prevent="handleDisable"
+    >
+      <p class="text-xs text-[var(--text-secondary)]">
+        Enter your account password and a current 6-digit authenticator code to disable 2FA.
       </p>
-      <div>
-        <label class="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-2">
-          Password
-        </label>
-        <input
-          v-model="disablePassword"
-          type="password"
-          placeholder="Enter your password"
-          class="w-full px-4 py-2.5 border border-secondary-200 dark:border-secondary-600 rounded-lg bg-white dark:bg-secondary-700 text-secondary-900 dark:text-secondary-100 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-        />
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label
+            for="twofa-disable-password"
+            class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
+          >
+            Password
+          </label>
+          <input
+            id="twofa-disable-password"
+            v-model="disablePassword"
+            type="password"
+            autocomplete="current-password"
+            placeholder="Your password"
+            class="w-full px-3.5 py-2 text-sm rounded-xl bg-[var(--bg-surface)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
+          />
+        </div>
+        <div>
+          <label
+            for="twofa-disable-code"
+            class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
+          >
+            6-digit Code
+          </label>
+          <input
+            id="twofa-disable-code"
+            v-model="disableCode"
+            type="text"
+            inputmode="numeric"
+            placeholder="000000"
+            maxlength="6"
+            autocomplete="one-time-code"
+            class="w-full px-3.5 py-2 text-sm rounded-xl bg-[var(--bg-surface)] border border-hairline text-[var(--text-primary)] font-mono tabular-nums placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
+          />
+        </div>
       </div>
-      <div>
-        <label class="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-2">
-          2FA Code
-        </label>
-        <input
-          v-model="disableCode"
-          type="text"
-          placeholder="000000"
-          maxlength="6"
-          autocomplete="one-time-code"
-          class="w-full px-4 py-2.5 border border-secondary-200 dark:border-secondary-600 rounded-lg bg-white dark:bg-secondary-700 text-secondary-900 dark:text-secondary-100 font-mono focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-        />
-      </div>
-      <div class="flex gap-3">
+
+      <div class="flex items-center justify-end gap-2.5 pt-1">
         <button
-          class="flex-1 px-5 py-2.5 bg-red-500 hover:bg-red-600 text-white rounded-lg transition-all font-medium disabled:opacity-50"
-          :disabled="loading || !disablePassword || disableCode.length !== 6"
-          @click="handleDisable"
-        >
-          <span
-            v-if="loading"
-            class="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin inline-block mr-2"
-          ></span>
-          Disable 2FA
-        </button>
-        <button
-          class="px-4 py-2.5 text-secondary-600 dark:text-secondary-400 hover:bg-secondary-100 dark:hover:bg-secondary-700 border border-secondary-200 dark:border-secondary-600 rounded-lg transition-colors font-medium"
-          @click="
-            step = 'idle';
-            disablePassword = '';
-            disableCode = '';
-            error = null;
-          "
+          type="button"
+          class="px-3.5 py-2 rounded-xl text-xs font-medium bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-hairline text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150"
+          @click="cancelDisable"
         >
           Cancel
         </button>
+        <button
+          type="submit"
+          class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-coral-600 hover:bg-coral-500 text-white transition-colors duration-150 disabled:opacity-50"
+          :disabled="loading || !disablePassword || disableCode.trim().length !== 6"
+        >
+          <span
+            v-if="loading"
+            class="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin"
+          />
+          <span>Disable 2FA</span>
+        </button>
       </div>
-    </div>
+    </form>
   </div>
 </template>

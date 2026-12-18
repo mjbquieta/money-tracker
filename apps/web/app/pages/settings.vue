@@ -1,212 +1,364 @@
 <script setup lang="ts">
 import {
-  ArrowLeftIcon,
-  Cog6ToothIcon,
+  CheckIcon,
   CurrencyDollarIcon,
-  TagIcon,
-  UserIcon,
-  PlusIcon,
-  TrashIcon,
-  CheckCircleIcon,
-  ShieldCheckIcon,
-  PencilIcon,
-  LockClosedIcon,
   EyeIcon,
   EyeSlashIcon,
+  LockClosedIcon,
+  MoonIcon,
+  PencilSquareIcon,
+  PlusIcon,
+  ShieldCheckIcon,
+  SunIcon,
+  SwatchIcon,
+  TagIcon,
+  TrashIcon,
+  UserIcon,
   XMarkIcon,
-  AcademicCapIcon,
-  TruckIcon,
 } from '@heroicons/vue/24/outline';
+import type {
+  Category,
+  CreateCategoryPayload,
+  TransactionType,
+  UpdateCategoryPayload,
+} from '~/types';
+import {
+  CATEGORY_COLORS,
+  CATEGORY_ICONS,
+  SUPPORTED_CURRENCIES,
+  formatCurrency,
+} from '~/utils/format';
 
 definePageMeta({
   middleware: 'auth',
 });
 
-const authStore = useAuthStore();
-const expenseStore = useExpenseStore();
-const { startTour, resetOnboarding } = useOnboarding();
+useHead({
+  title: 'Settings',
+});
 
-function handleRestartTour() {
-  resetOnboarding();
-  navigateTo('/dashboard');
-  nextTick(() => startTour());
+type SettingsTab = 'general' | 'categories' | 'security';
+
+const route = useRoute();
+const router = useRouter();
+const authStore = useAuthStore();
+const categoryStore = useCategoryStore();
+const { isDark, setTheme } = useTheme();
+
+function resolveInitialTab(): SettingsTab {
+  const q = route.query.tab;
+  if (q === 'categories' || q === 'security' || q === 'general') {
+    return q;
+  }
+  return 'general';
 }
 
-const loading = ref(false);
-const categoryLoading = ref(false);
-const profileLoading = ref(false);
-const passwordLoading = ref(false);
-const error = ref<string | null>(null);
-const success = ref<string | null>(null);
-const newCategoryName = ref('');
-const showNewCategoryInput = ref(false);
+const activeTab = ref<SettingsTab>(resolveInitialTab());
 
-// Delete category confirmation
+function selectTab(tab: SettingsTab) {
+  activeTab.value = tab;
+  if (route.query.tab !== tab) {
+    router.replace({ query: { ...route.query, tab } });
+  }
+}
+
+watch(
+  () => route.query.tab,
+  (tab) => {
+    if (tab === 'general' || tab === 'categories' || tab === 'security') {
+      activeTab.value = tab;
+    }
+  },
+);
+
+// --- General: Currency & Appearance ---
+const selectedCurrency = ref(authStore.currency || 'USD');
+const currencySaving = ref(false);
+const generalError = ref<string | string[] | null>(null);
+const generalSuccess = ref<string | null>(null);
+
+watch(
+  () => authStore.currency,
+  (next) => {
+    if (next) {
+      selectedCurrency.value = next;
+    }
+  },
+  { immediate: true },
+);
+
+const currencySymbol = computed(() => {
+  const code = authStore.currency || 'USD';
+  return SUPPORTED_CURRENCIES.find((c) => c.code === code)?.symbol ?? '$';
+});
+
+const hasCurrencyChanges = computed(
+  () => selectedCurrency.value !== (authStore.currency || 'USD'),
+);
+
+async function handleSaveCurrency() {
+  if (!hasCurrencyChanges.value || currencySaving.value) return;
+
+  generalError.value = null;
+  generalSuccess.value = null;
+  currencySaving.value = true;
+
+  const result = await authStore.updateSettings({
+    currency: selectedCurrency.value,
+  });
+
+  currencySaving.value = false;
+
+  if (!result.success && result.error) {
+    generalError.value = result.error.message;
+    return;
+  }
+
+  generalSuccess.value = `Display currency updated to ${selectedCurrency.value}.`;
+  setTimeout(() => {
+    generalSuccess.value = null;
+  }, 3000);
+}
+
+// --- Categories ---
+const categoryError = ref<string | string[] | null>(null);
+const categorySuccess = ref<string | null>(null);
+
+const categoryModalOpen = ref(false);
+const editingCategory = ref<Category | null>(null);
+const categorySaving = ref(false);
+const categoryModalError = ref<string | string[] | null>(null);
+const categoryNameInputRef = ref<HTMLInputElement | null>(null);
+
+const categoryForm = reactive({
+  type: 'EXPENSE' as TransactionType,
+  name: '',
+  color: CATEGORY_COLORS[0]!.hex,
+  icon: CATEGORY_ICONS[0].key as string,
+  monthlyLimit: '',
+});
+
 const showDeleteCategoryConfirm = ref(false);
-const categoryToDelete = ref<{ id: string; name: string } | null>(null);
-const deleteLoading = ref(false);
+const categoryToDelete = ref<Category | null>(null);
+const categoryDeleting = ref(false);
 
-// Profile editing
+const sortedExpenseCategories = computed(() =>
+  [...categoryStore.expenseCategories].sort((a, b) =>
+    a.name.localeCompare(b.name),
+  ),
+);
+
+const sortedIncomeCategories = computed(() =>
+  [...categoryStore.incomeCategories].sort((a, b) =>
+    a.name.localeCompare(b.name),
+  ),
+);
+
+function sanitizeDecimalInput(raw: string): string {
+  let value = raw.replace(/[^0-9.]/g, '');
+  const dotIdx = value.indexOf('.');
+  if (dotIdx !== -1) {
+    const intPart = value.slice(0, dotIdx);
+    const decPart = value
+      .slice(dotIdx + 1)
+      .replace(/\./g, '')
+      .slice(0, 2);
+    value = `${intPart}.${decPart}`;
+  }
+  return value;
+}
+
+function handleMonthlyLimitInput(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const cleaned = sanitizeDecimalInput(input.value);
+  categoryForm.monthlyLimit = cleaned;
+  input.value = cleaned;
+}
+
+function openCreateCategoryModal(type: TransactionType = 'EXPENSE') {
+  categoryError.value = null;
+  categoryModalError.value = null;
+  editingCategory.value = null;
+  categoryForm.type = type;
+  categoryForm.name = '';
+  categoryForm.color =
+    type === 'INCOME' ? CATEGORY_COLORS[0]!.hex : CATEGORY_COLORS[7]!.hex;
+  categoryForm.icon = type === 'INCOME' ? 'banknotes' : 'tag';
+  categoryForm.monthlyLimit = '';
+  categoryModalOpen.value = true;
+
+  nextTick(() => {
+    categoryNameInputRef.value?.focus();
+  });
+}
+
+function openEditCategoryModal(category: Category) {
+  categoryError.value = null;
+  categoryModalError.value = null;
+  editingCategory.value = category;
+  categoryForm.type = category.type;
+  categoryForm.name = category.name;
+  categoryForm.color = category.color || CATEGORY_COLORS[0]!.hex;
+  categoryForm.icon = category.icon || 'tag';
+  categoryForm.monthlyLimit =
+    category.type === 'EXPENSE' && category.monthlyLimit !== null
+      ? String(category.monthlyLimit)
+      : '';
+  categoryModalOpen.value = true;
+
+  nextTick(() => {
+    categoryNameInputRef.value?.focus();
+  });
+}
+
+function closeCategoryModal() {
+  if (categorySaving.value) return;
+  categoryModalOpen.value = false;
+  editingCategory.value = null;
+  categoryModalError.value = null;
+}
+
+async function handleSaveCategory() {
+  if (categorySaving.value) return;
+
+  const trimmedName = categoryForm.name.trim();
+  if (!trimmedName) {
+    categoryModalError.value = 'Category name is required.';
+    categoryNameInputRef.value?.focus();
+    return;
+  }
+
+  let parsedLimit: number | null = null;
+  if (categoryForm.type === 'EXPENSE' && categoryForm.monthlyLimit.trim()) {
+    const num = Number(categoryForm.monthlyLimit.trim());
+    if (!Number.isFinite(num) || num <= 0) {
+      categoryModalError.value = 'Monthly limit must be greater than 0.';
+      return;
+    }
+    parsedLimit = Math.round(num * 100) / 100;
+  }
+
+  categoryModalError.value = null;
+  categorySuccess.value = null;
+  categorySaving.value = true;
+
+  if (editingCategory.value) {
+    const payload: UpdateCategoryPayload = {
+      name: trimmedName,
+      color: categoryForm.color,
+      icon: categoryForm.icon,
+      ...(editingCategory.value.type === 'EXPENSE'
+        ? { monthlyLimit: parsedLimit }
+        : {}),
+    };
+
+    const { error: apiError } = await categoryStore.updateCategory(
+      editingCategory.value.id,
+      payload,
+    );
+
+    categorySaving.value = false;
+
+    if (apiError) {
+      categoryModalError.value = apiError.message;
+      return;
+    }
+
+    categoryModalOpen.value = false;
+    editingCategory.value = null;
+    categorySuccess.value = `Updated "${trimmedName}".`;
+  } else {
+    const payload: CreateCategoryPayload = {
+      name: trimmedName,
+      type: categoryForm.type,
+      color: categoryForm.color,
+      icon: categoryForm.icon,
+      ...(categoryForm.type === 'EXPENSE' && parsedLimit !== null
+        ? { monthlyLimit: parsedLimit }
+        : {}),
+    };
+
+    const { error: apiError } = await categoryStore.createCategory(payload);
+
+    categorySaving.value = false;
+
+    if (apiError) {
+      categoryModalError.value = apiError.message;
+      return;
+    }
+
+    categoryModalOpen.value = false;
+    categorySuccess.value = `Created "${trimmedName}".`;
+  }
+
+  setTimeout(() => {
+    categorySuccess.value = null;
+  }, 3000);
+}
+
+function promptDeleteCategory(category: Category) {
+  if (category.isDefault) return;
+  categoryError.value = null;
+  categorySuccess.value = null;
+  categoryToDelete.value = category;
+  showDeleteCategoryConfirm.value = true;
+}
+
+async function handleDeleteCategory() {
+  if (!categoryToDelete.value || categoryDeleting.value) return;
+
+  const target = categoryToDelete.value;
+  categoryDeleting.value = true;
+  categoryError.value = null;
+
+  const result = await categoryStore.deleteCategory(target.id);
+
+  categoryDeleting.value = false;
+  showDeleteCategoryConfirm.value = false;
+  categoryToDelete.value = null;
+
+  if (!result.success && result.error) {
+    categoryError.value = result.error.message;
+    return;
+  }
+
+  categorySuccess.value = `Deleted "${target.name}".`;
+  setTimeout(() => {
+    categorySuccess.value = null;
+  }, 3000);
+}
+
+// --- Account & Security: Profile & Password ---
+const securityError = ref<string | string[] | null>(null);
+const securitySuccess = ref<string | null>(null);
+
 const isEditingProfile = ref(false);
+const profileLoading = ref(false);
 const profileForm = reactive({
   name: authStore.user?.name || '',
   username: authStore.user?.username || '',
 });
 
-// Password change
-const showPasswordForm = ref(false);
-const showCurrentPassword = ref(false);
-const showNewPassword = ref(false);
-const showConfirmPassword = ref(false);
-const passwordForm = reactive({
-  currentPassword: '',
-  newPassword: '',
-  confirmPassword: '',
-});
-
-const currencies = [
-  { code: 'USD', name: 'US Dollar', symbol: '$' },
-  { code: 'EUR', name: 'Euro', symbol: '\u20AC' },
-  { code: 'GBP', name: 'British Pound', symbol: '\u00A3' },
-  { code: 'PHP', name: 'Philippine Peso', symbol: '\u20B1' },
-  { code: 'JPY', name: 'Japanese Yen', symbol: '\u00A5' },
-  { code: 'AUD', name: 'Australian Dollar', symbol: 'A$' },
-  { code: 'CAD', name: 'Canadian Dollar', symbol: 'C$' },
-  { code: 'SGD', name: 'Singapore Dollar', symbol: 'S$' },
-];
-
-const selectedCurrency = ref(authStore.user?.settings?.currency || 'USD');
-const includeVehicleExpenses = ref(authStore.user?.settings?.includeVehicleExpenses ?? false);
-
-onMounted(async () => {
-  await expenseStore.fetchCategories();
-});
-
-// Watch for user changes to update form
-watch(() => authStore.user, (newUser) => {
-  if (newUser && !isEditingProfile.value) {
-    profileForm.name = newUser.name;
-    profileForm.username = newUser.username;
-  }
-}, { immediate: true });
-
-const customCategories = computed(() =>
-  expenseStore.categories.filter((c) => !c.isDefault)
-);
-
-const defaultCategories = computed(() =>
-  expenseStore.categories.filter((c) => c.isDefault)
+watch(
+  () => authStore.user,
+  (newUser) => {
+    if (newUser && !isEditingProfile.value) {
+      profileForm.name = newUser.name || '';
+      profileForm.username = newUser.username || '';
+    }
+  },
+  { immediate: true },
 );
 
 const hasProfileChanges = computed(() => {
-  return profileForm.name !== authStore.user?.name ||
-         profileForm.username !== authStore.user?.username;
+  return (
+    profileForm.name.trim() !== (authStore.user?.name || '') ||
+    profileForm.username.trim() !== (authStore.user?.username || '')
+  );
 });
 
-async function handleCurrencyChange() {
-  error.value = null;
-  success.value = null;
-  loading.value = true;
-
-  const result = await authStore.updateSettings({ currency: selectedCurrency.value });
-
-  loading.value = false;
-
-  if (!result.success && result.error) {
-    error.value = typeof result.error.message === 'string'
-      ? result.error.message
-      : result.error.message[0];
-    return;
-  }
-
-  success.value = 'Currency updated successfully!';
-  setTimeout(() => {
-    success.value = null;
-  }, 3000);
-}
-
-async function handleToggleVehicleExpenses() {
-  error.value = null;
-  success.value = null;
-
-  const result = await authStore.updateSettings({
-    includeVehicleExpenses: includeVehicleExpenses.value,
-  });
-
-  if (!result.success && result.error) {
-    includeVehicleExpenses.value = !includeVehicleExpenses.value;
-    error.value = typeof result.error.message === 'string'
-      ? result.error.message
-      : result.error.message[0];
-    return;
-  }
-
-  success.value = includeVehicleExpenses.value
-    ? 'Vehicle expenses will now appear in budget periods.'
-    : 'Vehicle expenses removed from budget periods.';
-  setTimeout(() => {
-    success.value = null;
-  }, 3000);
-}
-
-async function handleCreateCategory() {
-  if (!newCategoryName.value.trim()) {
-    return;
-  }
-
-  error.value = null;
-  categoryLoading.value = true;
-
-  const result = await expenseStore.createCategory({ name: newCategoryName.value.trim() });
-
-  categoryLoading.value = false;
-
-  if (!result.success && result.error) {
-    error.value = typeof result.error.message === 'string'
-      ? result.error.message
-      : result.error.message[0];
-    return;
-  }
-
-  newCategoryName.value = '';
-  showNewCategoryInput.value = false;
-  success.value = 'Category created successfully!';
-  setTimeout(() => {
-    success.value = null;
-  }, 3000);
-}
-
-function confirmDeleteCategory(categoryId: string, categoryName: string) {
-  categoryToDelete.value = { id: categoryId, name: categoryName };
-  showDeleteCategoryConfirm.value = true;
-}
-
-async function handleDeleteCategory() {
-  if (!categoryToDelete.value) return;
-
-  error.value = null;
-  deleteLoading.value = true;
-
-  const result = await expenseStore.deleteCategory(categoryToDelete.value.id);
-
-  deleteLoading.value = false;
-
-  if (!result.success && result.error) {
-    error.value = typeof result.error.message === 'string'
-      ? result.error.message
-      : result.error.message[0];
-    return;
-  }
-
-  showDeleteCategoryConfirm.value = false;
-  categoryToDelete.value = null;
-  success.value = 'Category deleted successfully!';
-  setTimeout(() => {
-    success.value = null;
-  }, 3000);
-}
-
 function startEditingProfile() {
+  securityError.value = null;
   profileForm.name = authStore.user?.name || '';
   profileForm.username = authStore.user?.username || '';
   isEditingProfile.value = true;
@@ -219,34 +371,44 @@ function cancelEditingProfile() {
 }
 
 async function handleUpdateProfile() {
-  if (!profileForm.name.trim() || !profileForm.username.trim()) {
-    error.value = 'Name and username are required.';
+  const name = profileForm.name.trim();
+  const username = profileForm.username.trim();
+  if (!name || !username) {
+    securityError.value = 'Name and username are required.';
     return;
   }
 
-  error.value = null;
+  securityError.value = null;
+  securitySuccess.value = null;
   profileLoading.value = true;
 
-  const result = await authStore.updateProfile({
-    name: profileForm.name.trim(),
-    username: profileForm.username.trim(),
-  });
+  const result = await authStore.updateProfile({ name, username });
 
   profileLoading.value = false;
 
   if (!result.success && result.error) {
-    error.value = typeof result.error.message === 'string'
-      ? result.error.message
-      : result.error.message[0];
+    securityError.value = result.error.message;
     return;
   }
 
   isEditingProfile.value = false;
-  success.value = 'Profile updated successfully!';
+  securitySuccess.value = 'Profile updated.';
   setTimeout(() => {
-    success.value = null;
+    securitySuccess.value = null;
   }, 3000);
 }
+
+const showPasswordForm = ref(false);
+const passwordLoading = ref(false);
+const showCurrentPassword = ref(false);
+const showNewPassword = ref(false);
+const showConfirmPassword = ref(false);
+
+const passwordForm = reactive({
+  currentPassword: '',
+  newPassword: '',
+  confirmPassword: '',
+});
 
 function resetPasswordForm() {
   passwordForm.currentPassword = '';
@@ -259,22 +421,28 @@ function resetPasswordForm() {
 }
 
 async function handleChangePassword() {
-  if (!passwordForm.currentPassword || !passwordForm.newPassword || !passwordForm.confirmPassword) {
-    error.value = 'All password fields are required.';
+  securityError.value = null;
+  securitySuccess.value = null;
+
+  if (
+    !passwordForm.currentPassword ||
+    !passwordForm.newPassword ||
+    !passwordForm.confirmPassword
+  ) {
+    securityError.value = 'All password fields are required.';
     return;
   }
 
   if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-    error.value = 'New passwords do not match.';
+    securityError.value = 'New passwords do not match.';
     return;
   }
 
   if (passwordForm.newPassword.length < 4) {
-    error.value = 'Password must be at least 4 characters.';
+    securityError.value = 'New password must be at least 4 characters.';
     return;
   }
 
-  error.value = null;
   passwordLoading.value = true;
 
   const result = await authStore.changePassword({
@@ -285,499 +453,989 @@ async function handleChangePassword() {
   passwordLoading.value = false;
 
   if (!result.success && result.error) {
-    error.value = typeof result.error.message === 'string'
-      ? result.error.message
-      : result.error.message[0];
+    securityError.value = result.error.message;
     return;
   }
 
   resetPasswordForm();
-  success.value = 'Password changed successfully!';
+  securitySuccess.value = 'Password updated successfully.';
   setTimeout(() => {
-    success.value = null;
+    securitySuccess.value = null;
   }, 3000);
 }
 
-function getCurrencySymbol(code: string) {
-  return currencies.find((c) => c.code === code)?.symbol || code;
-}
-
-function formatDate(dateString: string | undefined) {
-  if (!dateString) return '';
+function formatDate(dateString: string | undefined): string {
+  if (!dateString) return '—';
   return new Date(dateString).toLocaleDateString('en-US', {
     year: 'numeric',
-    month: 'long',
+    month: 'short',
     day: 'numeric',
   });
 }
+
+function handleKeydown(event: KeyboardEvent) {
+  if (
+    event.key === 'Escape' &&
+    categoryModalOpen.value &&
+    !showDeleteCategoryConfirm.value
+  ) {
+    closeCategoryModal();
+  }
+}
+
+onMounted(() => {
+  categoryStore.fetchCategories();
+  window.addEventListener('keydown', handleKeydown);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleKeydown);
+});
 </script>
 
 <template>
-  <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-    <!-- Header -->
-    <div class="mb-8">
-      <button
-        class="flex items-center gap-2 text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 text-sm mb-4 group"
-        @click="navigateTo('/dashboard')"
+  <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+    <!-- Page Header -->
+    <div class="flex flex-wrap items-end justify-between gap-4">
+      <div>
+        <p class="eyebrow">PREFERENCES</p>
+        <h1 class="mt-1 text-2xl sm:text-[28px] font-semibold tracking-tight text-[var(--text-primary)]">
+          Settings
+        </h1>
+      </div>
+
+      <!-- Segmented Section Tabs -->
+      <div
+        role="tablist"
+        aria-label="Settings sections"
+        class="inline-flex items-center gap-0.5 p-1 rounded-full bg-[var(--bg-surface)] border border-hairline"
       >
-        <ArrowLeftIcon class="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-        Back to Dashboard
-      </button>
-
-      <h1 class="text-2xl font-bold text-secondary-900 dark:text-secondary-100 flex items-center gap-2">
-        <Cog6ToothIcon class="w-7 h-7 text-primary-500" />
-        Settings
-      </h1>
-      <p class="text-secondary-500 dark:text-secondary-400 mt-1">Manage your account settings and preferences</p>
-    </div>
-
-    <!-- Alerts -->
-    <UiBaseAlert v-if="error" type="error" :message="error" class="mb-6" />
-    <div
-      v-if="success"
-      class="mb-6 flex items-center gap-3 p-4 bg-success-50 dark:bg-success-900/30 border border-success-200 dark:border-success-800 text-success-700 dark:text-success-300 rounded-xl"
-    >
-      <CheckCircleIcon class="w-5 h-5 flex-shrink-0" />
-      <span class="text-sm font-medium">{{ success }}</span>
-    </div>
-
-    <!-- Account Information -->
-    <div class="bg-white dark:bg-secondary-800 rounded-xl shadow-card border border-secondary-100 dark:border-secondary-700 p-6 mb-6">
-      <div class="flex justify-between items-start mb-5">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 bg-primary-50 dark:bg-primary-900/50 rounded-lg flex items-center justify-center">
-            <UserIcon class="w-5 h-5 text-primary-600 dark:text-primary-400" />
-          </div>
-          <div>
-            <h2 class="text-lg font-semibold text-secondary-900 dark:text-secondary-100">Account Information</h2>
-            <p class="text-sm text-secondary-500 dark:text-secondary-400">Your personal details</p>
-          </div>
-        </div>
         <button
-          v-if="!isEditingProfile"
-          class="flex items-center gap-2 px-4 py-2 text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 hover:bg-primary-50 dark:hover:bg-primary-900/50 border border-primary-200 dark:border-primary-700 rounded-lg transition-colors font-medium"
-          @click="startEditingProfile"
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'general'"
+          :class="[
+            'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60',
+            activeTab === 'general'
+              ? 'bg-[var(--bg-pill)] text-[var(--text-primary)] font-semibold'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+          ]"
+          @click="selectTab('general')"
         >
-          <PencilIcon class="w-4 h-4" />
-          Edit
+          <SwatchIcon class="w-3.5 h-3.5" />
+          <span>General</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'categories'"
+          :class="[
+            'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60',
+            activeTab === 'categories'
+              ? 'bg-[var(--bg-pill)] text-[var(--text-primary)] font-semibold'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+          ]"
+          @click="selectTab('categories')"
+        >
+          <TagIcon class="w-3.5 h-3.5" />
+          <span>Categories</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'security'"
+          :class="[
+            'inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60',
+            activeTab === 'security'
+              ? 'bg-[var(--bg-pill)] text-[var(--text-primary)] font-semibold'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+          ]"
+          @click="selectTab('security')"
+        >
+          <ShieldCheckIcon class="w-3.5 h-3.5" />
+          <span>Account &amp; Security</span>
         </button>
       </div>
-
-      <!-- Display Mode -->
-      <div v-if="!isEditingProfile" class="divide-y divide-secondary-100 dark:divide-secondary-700">
-        <div class="flex justify-between items-center py-4">
-          <span class="text-secondary-500 dark:text-secondary-400">Name</span>
-          <span class="font-medium text-secondary-900 dark:text-secondary-100">{{ authStore.user?.name }}</span>
-        </div>
-        <div class="flex justify-between items-center py-4">
-          <span class="text-secondary-500 dark:text-secondary-400">Username</span>
-          <span class="font-medium text-secondary-900 dark:text-secondary-100">{{ authStore.user?.username }}</span>
-        </div>
-        <div class="flex justify-between items-center py-4">
-          <span class="text-secondary-500 dark:text-secondary-400">Email</span>
-          <div class="flex items-center gap-2">
-            <span class="font-medium text-secondary-900 dark:text-secondary-100">{{ authStore.user?.email }}</span>
-            <span class="text-xs text-secondary-400 dark:text-secondary-500 bg-secondary-100 dark:bg-secondary-700 px-2 py-0.5 rounded-full">Cannot be changed</span>
-          </div>
-        </div>
-        <div class="flex justify-between items-center py-4">
-          <span class="text-secondary-500 dark:text-secondary-400">Member since</span>
-          <span class="font-medium text-secondary-900 dark:text-secondary-100">
-            {{ formatDate(authStore.user?.createdAt) }}
-          </span>
-        </div>
-      </div>
-
-      <!-- Edit Mode -->
-      <div v-else class="space-y-4">
-        <div>
-          <label class="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-2">Name</label>
-          <input
-            v-model="profileForm.name"
-            type="text"
-            class="w-full px-4 py-2.5 border border-secondary-200 dark:border-secondary-600 rounded-lg bg-white dark:bg-secondary-700 text-secondary-900 dark:text-secondary-100 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-            placeholder="Your name"
-          />
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-2">Username</label>
-          <input
-            v-model="profileForm.username"
-            type="text"
-            class="w-full px-4 py-2.5 border border-secondary-200 dark:border-secondary-600 rounded-lg bg-white dark:bg-secondary-700 text-secondary-900 dark:text-secondary-100 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-            placeholder="Your username"
-          />
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-2">Email</label>
-          <input
-            :value="authStore.user?.email"
-            type="email"
-            disabled
-            class="w-full px-4 py-2.5 border border-secondary-200 dark:border-secondary-600 rounded-lg bg-secondary-50 dark:bg-secondary-900 text-secondary-500 dark:text-secondary-400 cursor-not-allowed"
-          />
-          <p class="text-xs text-secondary-400 dark:text-secondary-500 mt-1">Email address cannot be changed.</p>
-        </div>
-        <div class="flex gap-3 pt-2">
-          <button
-            class="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white rounded-lg transition-all shadow-card hover:shadow-card-hover font-medium disabled:opacity-50"
-            :disabled="profileLoading || !hasProfileChanges"
-            @click="handleUpdateProfile"
-          >
-            <span v-if="profileLoading" class="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-            <CheckCircleIcon v-else class="w-5 h-5" />
-            Save Changes
-          </button>
-          <button
-            class="px-5 py-2.5 text-secondary-600 dark:text-secondary-400 hover:bg-secondary-100 dark:hover:bg-secondary-700 border border-secondary-200 dark:border-secondary-600 rounded-lg transition-colors font-medium"
-            @click="cancelEditingProfile"
-          >
-            Cancel
-          </button>
-        </div>
-      </div>
     </div>
 
-    <!-- Password Section -->
-    <div class="bg-white dark:bg-secondary-800 rounded-xl shadow-card border border-secondary-100 dark:border-secondary-700 p-6 mb-6">
-      <div class="flex justify-between items-start mb-5">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 bg-warning-50 dark:bg-warning-900/50 rounded-lg flex items-center justify-center">
-            <LockClosedIcon class="w-5 h-5 text-warning-600 dark:text-warning-400" />
+    <!-- ==================== GENERAL TAB ==================== -->
+    <div v-if="activeTab === 'general'" class="space-y-4">
+      <UiBaseAlert v-if="generalError" type="error" :message="generalError" />
+      <UiBaseAlert v-if="generalSuccess" type="success" :message="generalSuccess" />
+
+      <!-- Display Currency -->
+      <section class="bento-card p-5 sm:p-6 space-y-5">
+        <div class="flex items-start gap-3.5">
+          <div
+            class="w-9 h-9 rounded-xl bg-mint-500/10 border border-mint-500/20 text-mint-600 dark:text-mint-400 flex items-center justify-center flex-shrink-0"
+          >
+            <CurrencyDollarIcon class="w-4 h-4" />
           </div>
           <div>
-            <h2 class="text-lg font-semibold text-secondary-900 dark:text-secondary-100">Password</h2>
-            <p class="text-sm text-secondary-500 dark:text-secondary-400">Update your password to keep your account secure</p>
-          </div>
-        </div>
-        <button
-          v-if="!showPasswordForm"
-          class="flex items-center gap-2 px-4 py-2 text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 hover:bg-primary-50 dark:hover:bg-primary-900/50 border border-primary-200 dark:border-primary-700 rounded-lg transition-colors font-medium"
-          @click="showPasswordForm = true"
-        >
-          <PencilIcon class="w-4 h-4" />
-          Change Password
-        </button>
-      </div>
-
-      <div v-if="!showPasswordForm" class="py-4">
-        <div class="flex items-center gap-2 text-secondary-500 dark:text-secondary-400">
-          <span>Password last updated:</span>
-          <span class="font-medium text-secondary-900 dark:text-secondary-100">{{ formatDate(authStore.user?.updatedAt) }}</span>
-        </div>
-      </div>
-
-      <!-- Password Change Form -->
-      <div v-else class="space-y-4">
-        <div>
-          <label class="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-2">Current Password</label>
-          <div class="relative">
-            <input
-              v-model="passwordForm.currentPassword"
-              :type="showCurrentPassword ? 'text' : 'password'"
-              class="w-full px-4 py-2.5 pr-12 border border-secondary-200 dark:border-secondary-600 rounded-lg bg-white dark:bg-secondary-700 text-secondary-900 dark:text-secondary-100 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-              placeholder="Enter your current password"
-            />
-            <button
-              type="button"
-              class="absolute right-3 top-1/2 -translate-y-1/2 text-secondary-400 hover:text-secondary-600 dark:hover:text-secondary-300"
-              @click="showCurrentPassword = !showCurrentPassword"
-            >
-              <EyeSlashIcon v-if="showCurrentPassword" class="w-5 h-5" />
-              <EyeIcon v-else class="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-2">New Password</label>
-          <div class="relative">
-            <input
-              v-model="passwordForm.newPassword"
-              :type="showNewPassword ? 'text' : 'password'"
-              class="w-full px-4 py-2.5 pr-12 border border-secondary-200 dark:border-secondary-600 rounded-lg bg-white dark:bg-secondary-700 text-secondary-900 dark:text-secondary-100 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-              placeholder="Enter your new password"
-            />
-            <button
-              type="button"
-              class="absolute right-3 top-1/2 -translate-y-1/2 text-secondary-400 hover:text-secondary-600 dark:hover:text-secondary-300"
-              @click="showNewPassword = !showNewPassword"
-            >
-              <EyeSlashIcon v-if="showNewPassword" class="w-5 h-5" />
-              <EyeIcon v-else class="w-5 h-5" />
-            </button>
-          </div>
-          <p class="text-xs text-secondary-400 dark:text-secondary-500 mt-1">Must be at least 4 characters with 1 uppercase, 1 lowercase, 1 number, and 1 symbol.</p>
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-2">Confirm New Password</label>
-          <div class="relative">
-            <input
-              v-model="passwordForm.confirmPassword"
-              :type="showConfirmPassword ? 'text' : 'password'"
-              class="w-full px-4 py-2.5 pr-12 border border-secondary-200 dark:border-secondary-600 rounded-lg bg-white dark:bg-secondary-700 text-secondary-900 dark:text-secondary-100 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-              placeholder="Confirm your new password"
-            />
-            <button
-              type="button"
-              class="absolute right-3 top-1/2 -translate-y-1/2 text-secondary-400 hover:text-secondary-600 dark:hover:text-secondary-300"
-              @click="showConfirmPassword = !showConfirmPassword"
-            >
-              <EyeSlashIcon v-if="showConfirmPassword" class="w-5 h-5" />
-              <EyeIcon v-else class="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-        <div class="flex gap-3 pt-2">
-          <button
-            class="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white rounded-lg transition-all shadow-card hover:shadow-card-hover font-medium disabled:opacity-50"
-            :disabled="passwordLoading"
-            @click="handleChangePassword"
-          >
-            <span v-if="passwordLoading" class="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-            <CheckCircleIcon v-else class="w-5 h-5" />
-            Update Password
-          </button>
-          <button
-            class="px-5 py-2.5 text-secondary-600 dark:text-secondary-400 hover:bg-secondary-100 dark:hover:bg-secondary-700 border border-secondary-200 dark:border-secondary-600 rounded-lg transition-colors font-medium"
-            @click="resetPasswordForm"
-          >
-            Cancel
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Two-Factor Authentication -->
-    <div class="bg-white dark:bg-secondary-800 rounded-xl shadow-card border border-secondary-100 dark:border-secondary-700 p-6 mb-6">
-      <SettingsTwoFactorSetup />
-    </div>
-
-    <!-- Active Sessions -->
-    <div class="bg-white dark:bg-secondary-800 rounded-xl shadow-card border border-secondary-100 dark:border-secondary-700 p-6 mb-6">
-      <SettingsActiveSessions />
-    </div>
-
-    <!-- Currency Settings -->
-    <div class="bg-white dark:bg-secondary-800 rounded-xl shadow-card border border-secondary-100 dark:border-secondary-700 p-6 mb-6">
-      <div class="flex items-center gap-3 mb-5">
-        <div class="w-10 h-10 bg-success-50 dark:bg-success-900/50 rounded-lg flex items-center justify-center">
-          <CurrencyDollarIcon class="w-5 h-5 text-success-600 dark:text-success-400" />
-        </div>
-        <div>
-          <h2 class="text-lg font-semibold text-secondary-900 dark:text-secondary-100">Currency</h2>
-          <p class="text-sm text-secondary-500 dark:text-secondary-400">Choose your preferred currency for displaying amounts</p>
-        </div>
-      </div>
-
-      <div class="flex flex-col sm:flex-row items-start sm:items-end gap-4">
-        <div class="flex-1 max-w-xs w-full">
-          <label class="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-2">Display Currency</label>
-          <select
-            v-model="selectedCurrency"
-            class="w-full px-4 py-2.5 bg-white dark:bg-secondary-700 border border-secondary-200 dark:border-secondary-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent text-secondary-700 dark:text-secondary-300"
-          >
-            <option v-for="currency in currencies" :key="currency.code" :value="currency.code">
-              {{ currency.symbol }} {{ currency.code }} - {{ currency.name }}
-            </option>
-          </select>
-        </div>
-        <button
-          class="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white rounded-lg transition-all shadow-card hover:shadow-card-hover font-medium disabled:opacity-50 disabled:cursor-not-allowed"
-          :disabled="loading || selectedCurrency === authStore.user?.settings?.currency"
-          @click="handleCurrencyChange"
-        >
-          <span v-if="loading" class="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-          <CheckCircleIcon v-else class="w-5 h-5" />
-          Save Changes
-        </button>
-      </div>
-
-      <p v-if="authStore.user?.settings?.currency" class="text-xs text-secondary-400 mt-3">
-        Current: {{ getCurrencySymbol(authStore.user.settings.currency) }} {{ authStore.user.settings.currency }}
-      </p>
-    </div>
-
-    <!-- Vehicle Expense Integration -->
-    <div class="bg-white dark:bg-secondary-800 rounded-xl shadow-card border border-secondary-100 dark:border-secondary-700 p-6 mb-6">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 bg-primary-50 dark:bg-primary-900/50 rounded-lg flex items-center justify-center">
-            <TruckIcon class="w-5 h-5 text-primary-600 dark:text-primary-400" />
-          </div>
-          <div>
-            <h2 class="text-lg font-semibold text-secondary-900 dark:text-secondary-100">Vehicle Expense Integration</h2>
-            <p class="text-sm text-secondary-500 dark:text-secondary-400">
-              Include vehicle expenses in budget period calculations and dashboard metrics
+            <p class="eyebrow">CURRENCY</p>
+            <h2 class="mt-0.5 text-base font-semibold text-[var(--text-primary)]">
+              Display Currency
+            </h2>
+            <p class="text-xs text-[var(--text-secondary)] mt-0.5">
+              Choose the currency symbol and formatting used across Overview, Activity, Budgets, and Recurring.
             </p>
           </div>
         </div>
-        <button
-          role="switch"
-          :aria-checked="includeVehicleExpenses"
-          class="relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 dark:focus:ring-offset-secondary-800"
-          :class="includeVehicleExpenses ? 'bg-primary-500' : 'bg-secondary-300 dark:bg-secondary-600'"
-          @click="includeVehicleExpenses = !includeVehicleExpenses; handleToggleVehicleExpenses()"
-        >
-          <span
-            class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out"
-            :class="includeVehicleExpenses ? 'translate-x-5' : 'translate-x-0'"
-          />
-        </button>
-      </div>
-      <p class="text-xs text-secondary-400 dark:text-secondary-500 mt-3 ml-[52px]">
-        When enabled, vehicle expenses whose dates fall within a budget period will appear as read-only entries and count toward your total expenses.
-      </p>
-    </div>
 
-    <!-- Tags -->
-    <div class="bg-white dark:bg-secondary-800 rounded-xl shadow-card border border-secondary-100 dark:border-secondary-700 p-6 mb-6">
-      <SettingsTagManager />
-    </div>
-
-    <!-- Categories Settings -->
-    <div class="bg-white dark:bg-secondary-800 rounded-xl shadow-card border border-secondary-100 dark:border-secondary-700 p-6">
-      <div class="flex justify-between items-start mb-5">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 bg-accent-50 dark:bg-accent-900/50 rounded-lg flex items-center justify-center">
-            <TagIcon class="w-5 h-5 text-accent-600 dark:text-accent-400" />
-          </div>
-          <div>
-            <h2 class="text-lg font-semibold text-secondary-900 dark:text-secondary-100">Categories</h2>
-            <p class="text-sm text-secondary-500 dark:text-secondary-400">Manage your expense categories</p>
-          </div>
-        </div>
-        <button
-          v-if="!showNewCategoryInput"
-          class="flex items-center gap-2 px-4 py-2 text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 hover:bg-primary-50 dark:hover:bg-primary-900/50 border border-primary-200 dark:border-primary-700 rounded-lg transition-colors font-medium"
-          @click="showNewCategoryInput = true"
-        >
-          <PlusIcon class="w-4 h-4" />
-          Add Category
-        </button>
-      </div>
-
-      <!-- New Category Input -->
-      <div v-if="showNewCategoryInput" class="mb-6 p-4 bg-secondary-50 dark:bg-secondary-900 rounded-xl">
-        <label class="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-2">New Category Name</label>
-        <div class="flex gap-2">
-          <input
-            v-model="newCategoryName"
-            type="text"
-            placeholder="e.g., Healthcare, Education"
-            class="flex-1 px-4 py-2.5 border border-secondary-200 dark:border-secondary-600 rounded-lg bg-white dark:bg-secondary-700 text-secondary-900 dark:text-secondary-100 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-            @keyup.enter="handleCreateCategory"
-          />
-          <button
-            class="flex items-center gap-2 px-4 py-2.5 bg-primary-500 hover:bg-primary-600 text-white rounded-lg transition-colors font-medium disabled:opacity-50"
-            :disabled="categoryLoading"
-            @click="handleCreateCategory"
-          >
-            <span v-if="categoryLoading" class="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-            <PlusIcon v-else class="w-4 h-4" />
-            Add
-          </button>
-          <button
-            class="px-4 py-2.5 text-secondary-600 dark:text-secondary-400 hover:bg-secondary-100 dark:hover:bg-secondary-700 border border-secondary-200 dark:border-secondary-600 rounded-lg transition-colors"
-            @click="showNewCategoryInput = false; newCategoryName = ''"
-          >
-            Cancel
-          </button>
-        </div>
-      </div>
-
-      <!-- Default Categories -->
-      <div class="mb-6">
-        <h3 class="text-sm font-semibold text-secondary-700 dark:text-secondary-300 mb-3 flex items-center gap-2">
-          <ShieldCheckIcon class="w-4 h-4 text-secondary-400" />
-          Default Categories
-        </h3>
-        <div class="grid gap-2">
-          <div
-            v-for="category in defaultCategories"
-            :key="category.id"
-            class="flex items-center justify-between p-4 bg-secondary-50 dark:bg-secondary-900 rounded-xl"
-          >
-            <div class="flex items-center gap-3">
-              <span class="font-medium text-secondary-900 dark:text-secondary-100">{{ category.name }}</span>
-              <span class="text-xs text-secondary-500 dark:text-secondary-400 bg-secondary-200 dark:bg-secondary-700 px-2 py-0.5 rounded-full">Default</span>
-            </div>
-          </div>
-        </div>
-        <p class="text-xs text-secondary-400 dark:text-secondary-500 mt-3">Default categories cannot be deleted or renamed.</p>
-      </div>
-
-      <!-- Custom Categories -->
-      <div>
-        <h3 class="text-sm font-semibold text-secondary-700 dark:text-secondary-300 mb-3">
-          Custom Categories
-          <span class="text-secondary-400 font-normal ml-1">({{ customCategories.length }})</span>
-        </h3>
-
-        <div v-if="customCategories.length === 0" class="text-center py-8 bg-secondary-50 dark:bg-secondary-900 rounded-xl">
-          <div class="w-12 h-12 bg-secondary-100 dark:bg-secondary-700 rounded-xl flex items-center justify-center mx-auto mb-3">
-            <TagIcon class="w-6 h-6 text-secondary-400" />
-          </div>
-          <p class="text-secondary-500 dark:text-secondary-400 mb-3">No custom categories yet.</p>
-          <button
-            class="text-primary-600 hover:text-primary-700 text-sm font-medium"
-            @click="showNewCategoryInput = true"
-          >
-            Create your first custom category
-          </button>
-        </div>
-
-        <div v-else class="grid gap-2">
-          <div
-            v-for="category in customCategories"
-            :key="category.id"
-            class="flex items-center justify-between p-4 bg-secondary-50 dark:bg-secondary-900 rounded-xl hover:bg-secondary-100 dark:hover:bg-secondary-700 transition-colors group"
-          >
-            <div class="flex items-center gap-3">
-              <span class="font-medium text-secondary-900 dark:text-secondary-100">{{ category.name }}</span>
-              <span v-if="category.description" class="text-sm text-secondary-500 dark:text-secondary-400">
-                {{ category.description }}
-              </span>
-            </div>
-            <button
-              class="flex items-center gap-1 px-3 py-1.5 text-danger-600 dark:text-danger-400 hover:text-danger-700 dark:hover:text-danger-300 hover:bg-danger-50 dark:hover:bg-danger-900/50 rounded-lg transition-colors text-sm font-medium opacity-0 group-hover:opacity-100"
-              @click="confirmDeleteCategory(category.id, category.name)"
+        <div class="flex flex-col sm:flex-row sm:items-end gap-3 pt-1">
+          <div class="flex-1 sm:max-w-xs">
+            <label
+              for="settings-currency"
+              class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
             >
-              <TrashIcon class="w-4 h-4" />
-              Delete
+              Preferred currency
+            </label>
+            <select
+              id="settings-currency"
+              v-model="selectedCurrency"
+              class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
+            >
+              <option
+                v-for="curr in SUPPORTED_CURRENCIES"
+                :key="curr.code"
+                :value="curr.code"
+              >
+                {{ curr.symbol }} {{ curr.code }} — {{ curr.name }}
+              </option>
+            </select>
+          </div>
+
+          <button
+            type="button"
+            class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-mint-500 hover:bg-mint-400 text-obsidian-950 transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60 disabled:opacity-45 disabled:cursor-not-allowed"
+            :disabled="currencySaving || !hasCurrencyChanges"
+            @click="handleSaveCurrency"
+          >
+            <span
+              v-if="currencySaving"
+              class="w-3.5 h-3.5 border-2 border-obsidian-950/30 border-t-obsidian-950 rounded-full animate-spin"
+            />
+            <CheckIcon v-else class="w-4 h-4 stroke-[2.25]" />
+            <span>{{ hasCurrencyChanges ? 'Save Currency' : 'Saved' }}</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Appearance -->
+      <section class="bento-card p-5 sm:p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div class="flex items-start gap-3.5">
+            <div
+              class="w-9 h-9 rounded-xl bg-[var(--bg-elevated)] border border-hairline text-[var(--text-primary)] flex items-center justify-center flex-shrink-0"
+            >
+              <MoonIcon v-if="isDark" class="w-4 h-4" />
+              <SunIcon v-else class="w-4 h-4" />
+            </div>
+            <div>
+              <p class="eyebrow">APPEARANCE</p>
+              <h2 class="mt-0.5 text-base font-semibold text-[var(--text-primary)]">
+                Theme
+              </h2>
+              <p class="text-xs text-[var(--text-secondary)] mt-0.5">
+                Dark Obsidian is the default; switch to Light anytime.
+              </p>
+            </div>
+          </div>
+
+          <!-- Dark / Light Segmented Toggle -->
+          <div
+            role="group"
+            aria-label="Appearance theme"
+            class="inline-flex items-center p-1 rounded-xl bg-[var(--bg-canvas)] border border-hairline self-start sm:self-auto"
+          >
+            <button
+              type="button"
+              :aria-pressed="isDark"
+              :class="[
+                'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60',
+                isDark
+                  ? 'bg-[var(--bg-pill)] text-[var(--text-primary)] font-semibold'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+              ]"
+              @click="setTheme('dark')"
+            >
+              <MoonIcon class="w-3.5 h-3.5" />
+              <span>Dark</span>
+            </button>
+
+            <button
+              type="button"
+              :aria-pressed="!isDark"
+              :class="[
+                'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60',
+                !isDark
+                  ? 'bg-[var(--bg-pill)] text-[var(--text-primary)] font-semibold'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+              ]"
+              @click="setTheme('light')"
+            >
+              <SunIcon class="w-3.5 h-3.5" />
+              <span>Light</span>
             </button>
           </div>
         </div>
-      </div>
+      </section>
     </div>
 
-    <!-- Onboarding -->
-    <div class="bg-white dark:bg-secondary-800 rounded-xl shadow-card border border-secondary-100 dark:border-secondary-700 p-6 mb-6">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 bg-primary-50 dark:bg-primary-900/50 rounded-lg flex items-center justify-center">
-            <AcademicCapIcon class="w-5 h-5 text-primary-600 dark:text-primary-400" />
-          </div>
-          <div>
-            <h2 class="text-lg font-semibold text-secondary-900 dark:text-secondary-100">App Tour</h2>
-            <p class="text-sm text-secondary-500 dark:text-secondary-400">Take a guided tour of Prospera's features</p>
-          </div>
-        </div>
+    <!-- ==================== CATEGORIES TAB ==================== -->
+    <div v-else-if="activeTab === 'categories'" class="space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <p class="text-xs sm:text-sm text-[var(--text-secondary)]">
+          Customize icons, colors, and monthly expense limits. Default categories can be renamed or budgeted, while custom categories can also be deleted.
+        </p>
         <button
-          class="px-4 py-2 text-sm font-medium text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50 rounded-lg transition-colors"
-          @click="handleRestartTour"
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold bg-mint-500 hover:bg-mint-400 text-obsidian-950 transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60"
+          @click="openCreateCategoryModal('EXPENSE')"
         >
-          Restart Tour
+          <PlusIcon class="w-3.5 h-3.5 stroke-[2.5]" />
+          <span>New Category</span>
         </button>
       </div>
+
+      <UiBaseAlert v-if="categoryError" type="error" :message="categoryError" />
+      <UiBaseAlert v-if="categorySuccess" type="success" :message="categorySuccess" />
+
+      <!-- Skeleton -->
+      <div
+        v-if="categoryStore.loading && categoryStore.categories.length === 0"
+        class="space-y-4 animate-pulse"
+      >
+        <div
+          v-for="i in 2"
+          :key="i"
+          class="bento-card p-5 space-y-3"
+        >
+          <div class="h-3.5 w-36 rounded bg-[var(--bg-elevated)]" />
+          <div v-for="j in 3" :key="j" class="h-12 rounded-xl bg-[var(--bg-elevated)]" />
+        </div>
+      </div>
+
+      <template v-else>
+        <!-- Expense Categories -->
+        <section class="bento-card overflow-hidden">
+          <div class="px-5 py-4 border-b border-hairline flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <span class="w-2 h-2 rounded-full bg-coral-500" />
+              <h2 class="eyebrow">EXPENSE CATEGORIES</h2>
+              <span class="text-xs text-[var(--text-muted)] tabular-nums">
+                {{ sortedExpenseCategories.length }}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)] border border-hairline hover:border-hairline-hover text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150"
+              @click="openCreateCategoryModal('EXPENSE')"
+            >
+              <PlusIcon class="w-3.5 h-3.5" />
+              <span>Add</span>
+            </button>
+          </div>
+
+          <div
+            v-if="sortedExpenseCategories.length === 0"
+            class="px-5 py-8 text-center text-xs text-[var(--text-muted)]"
+          >
+            No expense categories yet.
+          </div>
+
+          <div v-else class="divide-y divide-[var(--border-hairline)]">
+            <div
+              v-for="category in sortedExpenseCategories"
+              :key="category.id"
+              class="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 hover:bg-[var(--bg-elevated)]/35 transition-colors duration-150"
+            >
+              <div class="flex items-center gap-3 min-w-0">
+                <UiCategoryIcon
+                  :icon="category.icon"
+                  :color="category.color"
+                  size="md"
+                />
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-sm font-medium text-[var(--text-primary)] truncate">
+                      {{ category.name }}
+                    </span>
+                    <span
+                      v-if="category.isDefault"
+                      class="px-2 py-0.5 text-[10.5px] font-medium rounded-full bg-[var(--bg-elevated)] border border-hairline text-[var(--text-muted)]"
+                    >
+                      Default
+                    </span>
+                  </div>
+                  <p
+                    v-if="category.monthlyLimit !== null"
+                    class="text-xs text-[var(--text-secondary)] tabular-nums mt-0.5"
+                  >
+                    Monthly cap:
+                    <span class="font-medium text-[var(--text-primary)]">
+                      {{ formatCurrency(category.monthlyLimit, authStore.currency) }}
+                    </span>
+                  </p>
+                  <p v-else class="text-xs text-[var(--text-muted)] mt-0.5">
+                    No monthly cap
+                  </p>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-1 flex-shrink-0">
+                <button
+                  type="button"
+                  :aria-label="`Edit ${category.name}`"
+                  title="Edit category"
+                  class="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors duration-150"
+                  @click="openEditCategoryModal(category)"
+                >
+                  <PencilSquareIcon class="w-4 h-4" />
+                </button>
+                <button
+                  v-if="!category.isDefault"
+                  type="button"
+                  :aria-label="`Delete ${category.name}`"
+                  title="Delete category"
+                  class="p-2 rounded-lg text-[var(--text-muted)] hover:text-coral-600 dark:hover:text-coral-400 hover:bg-coral-500/10 transition-colors duration-150"
+                  @click="promptDeleteCategory(category)"
+                >
+                  <TrashIcon class="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Income Categories -->
+        <section class="bento-card overflow-hidden">
+          <div class="px-5 py-4 border-b border-hairline flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <span class="w-2 h-2 rounded-full bg-mint-500" />
+              <h2 class="eyebrow">INCOME CATEGORIES</h2>
+              <span class="text-xs text-[var(--text-muted)] tabular-nums">
+                {{ sortedIncomeCategories.length }}
+              </span>
+            </div>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)] border border-hairline hover:border-hairline-hover text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150"
+              @click="openCreateCategoryModal('INCOME')"
+            >
+              <PlusIcon class="w-3.5 h-3.5" />
+              <span>Add</span>
+            </button>
+          </div>
+
+          <div
+            v-if="sortedIncomeCategories.length === 0"
+            class="px-5 py-8 text-center text-xs text-[var(--text-muted)]"
+          >
+            No income categories yet.
+          </div>
+
+          <div v-else class="divide-y divide-[var(--border-hairline)]">
+            <div
+              v-for="category in sortedIncomeCategories"
+              :key="category.id"
+              class="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 hover:bg-[var(--bg-elevated)]/35 transition-colors duration-150"
+            >
+              <div class="flex items-center gap-3 min-w-0">
+                <UiCategoryIcon
+                  :icon="category.icon"
+                  :color="category.color"
+                  size="md"
+                />
+                <div class="flex items-center gap-2 min-w-0 flex-wrap">
+                  <span class="text-sm font-medium text-[var(--text-primary)] truncate">
+                    {{ category.name }}
+                  </span>
+                  <span
+                    v-if="category.isDefault"
+                    class="px-2 py-0.5 text-[10.5px] font-medium rounded-full bg-[var(--bg-elevated)] border border-hairline text-[var(--text-muted)]"
+                  >
+                    Default
+                  </span>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-1 flex-shrink-0">
+                <button
+                  type="button"
+                  :aria-label="`Edit ${category.name}`"
+                  title="Edit category"
+                  class="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors duration-150"
+                  @click="openEditCategoryModal(category)"
+                >
+                  <PencilSquareIcon class="w-4 h-4" />
+                </button>
+                <button
+                  v-if="!category.isDefault"
+                  type="button"
+                  :aria-label="`Delete ${category.name}`"
+                  title="Delete category"
+                  class="p-2 rounded-lg text-[var(--text-muted)] hover:text-coral-600 dark:hover:text-coral-400 hover:bg-coral-500/10 transition-colors duration-150"
+                  @click="promptDeleteCategory(category)"
+                >
+                  <TrashIcon class="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </template>
     </div>
+
+    <!-- ==================== ACCOUNT & SECURITY TAB ==================== -->
+    <div v-else class="space-y-4">
+      <UiBaseAlert v-if="securityError" type="error" :message="securityError" />
+      <UiBaseAlert v-if="securitySuccess" type="success" :message="securitySuccess" />
+
+      <!-- Profile -->
+      <section class="bento-card p-5 sm:p-6 space-y-5">
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div
+              class="w-9 h-9 rounded-xl bg-[var(--bg-elevated)] border border-hairline text-[var(--text-primary)] flex items-center justify-center flex-shrink-0"
+            >
+              <UserIcon class="w-4 h-4" />
+            </div>
+            <div>
+              <p class="eyebrow">ACCOUNT</p>
+              <h2 class="mt-0.5 text-base font-semibold text-[var(--text-primary)]">
+                Profile
+              </h2>
+            </div>
+          </div>
+
+          <button
+            v-if="!isEditingProfile"
+            type="button"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)] border border-hairline hover:border-hairline-hover text-[var(--text-primary)] transition-colors duration-150"
+            @click="startEditingProfile"
+          >
+            <PencilSquareIcon class="w-3.5 h-3.5" />
+            <span>Edit</span>
+          </button>
+        </div>
+
+        <!-- Read-only Profile View -->
+        <div
+          v-if="!isEditingProfile"
+          class="divide-y divide-[var(--border-hairline)] text-sm"
+        >
+          <div class="py-3 flex items-center justify-between gap-4">
+            <span class="text-xs text-[var(--text-muted)]">Name</span>
+            <span class="font-medium text-[var(--text-primary)]">
+              {{ authStore.user?.name || '—' }}
+            </span>
+          </div>
+          <div class="py-3 flex items-center justify-between gap-4">
+            <span class="text-xs text-[var(--text-muted)]">Username</span>
+            <span class="font-medium text-[var(--text-primary)]">
+              {{ authStore.user?.username || '—' }}
+            </span>
+          </div>
+          <div class="py-3 flex items-center justify-between gap-4">
+            <span class="text-xs text-[var(--text-muted)]">Email</span>
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="font-medium text-[var(--text-primary)] truncate">
+                {{ authStore.user?.email || '—' }}
+              </span>
+              <span
+                class="hidden sm:inline-flex px-2 py-0.5 text-[10.5px] font-medium rounded-full bg-[var(--bg-elevated)] border border-hairline text-[var(--text-muted)]"
+              >
+                Locked
+              </span>
+            </div>
+          </div>
+          <div class="py-3 flex items-center justify-between gap-4">
+            <span class="text-xs text-[var(--text-muted)]">Member since</span>
+            <span class="font-medium tabular-nums text-[var(--text-primary)]">
+              {{ formatDate(authStore.user?.createdAt) }}
+            </span>
+          </div>
+        </div>
+
+        <!-- Edit Profile Form -->
+        <form v-else class="space-y-4" @submit.prevent="handleUpdateProfile">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label
+                for="profile-name"
+                class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
+              >
+                Name
+              </label>
+              <input
+                id="profile-name"
+                v-model="profileForm.name"
+                type="text"
+                maxlength="40"
+                required
+                placeholder="Your name"
+                class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
+              />
+            </div>
+
+            <div>
+              <label
+                for="profile-username"
+                class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
+              >
+                Username
+              </label>
+              <input
+                id="profile-username"
+                v-model="profileForm.username"
+                type="text"
+                required
+                placeholder="Your username"
+                class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label
+              for="profile-email"
+              class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
+            >
+              Email
+            </label>
+            <input
+              id="profile-email"
+              :value="authStore.user?.email"
+              type="email"
+              disabled
+              class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[var(--bg-elevated)]/60 border border-hairline text-[var(--text-muted)] cursor-not-allowed"
+            />
+          </div>
+
+          <div class="flex items-center justify-end gap-2.5 pt-1">
+            <button
+              type="button"
+              class="px-3.5 py-2 rounded-xl text-xs font-medium bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)] border border-hairline text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150"
+              @click="cancelEditingProfile"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-mint-500 hover:bg-mint-400 text-obsidian-950 transition-colors duration-150 disabled:opacity-45"
+              :disabled="profileLoading || !hasProfileChanges"
+            >
+              <span
+                v-if="profileLoading"
+                class="w-3.5 h-3.5 border-2 border-obsidian-950/30 border-t-obsidian-950 rounded-full animate-spin"
+              />
+              <CheckIcon v-else class="w-4 h-4 stroke-[2.25]" />
+              <span>Save Profile</span>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Change Password -->
+      <section class="bento-card p-5 sm:p-6 space-y-4">
+        <div class="flex items-start justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div
+              class="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center flex-shrink-0"
+            >
+              <LockClosedIcon class="w-4 h-4" />
+            </div>
+            <div>
+              <p class="eyebrow">CREDENTIALS</p>
+              <h2 class="mt-0.5 text-base font-semibold text-[var(--text-primary)]">
+                Password
+              </h2>
+              <p class="text-xs text-[var(--text-secondary)] mt-0.5">
+                Last updated {{ formatDate(authStore.user?.updatedAt) }}
+              </p>
+            </div>
+          </div>
+
+          <button
+            v-if="!showPasswordForm"
+            type="button"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)] border border-hairline hover:border-hairline-hover text-[var(--text-primary)] transition-colors duration-150"
+            @click="showPasswordForm = true; securityError = null"
+          >
+            Change Password
+          </button>
+        </div>
+
+        <form
+          v-if="showPasswordForm"
+          class="pt-2 space-y-3.5"
+          @submit.prevent="handleChangePassword"
+        >
+          <div>
+            <label
+              for="current-password"
+              class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
+            >
+              Current password
+            </label>
+            <div class="relative">
+              <input
+                id="current-password"
+                v-model="passwordForm.currentPassword"
+                :type="showCurrentPassword ? 'text' : 'password'"
+                autocomplete="current-password"
+                placeholder="Enter current password"
+                class="w-full px-3.5 py-2.5 pr-10 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
+              />
+              <button
+                type="button"
+                :aria-label="showCurrentPassword ? 'Hide current password' : 'Show current password'"
+                class="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                @click="showCurrentPassword = !showCurrentPassword"
+              >
+                <EyeSlashIcon v-if="showCurrentPassword" class="w-4 h-4" />
+                <EyeIcon v-else class="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label
+                for="new-password"
+                class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
+              >
+                New password
+              </label>
+              <div class="relative">
+                <input
+                  id="new-password"
+                  v-model="passwordForm.newPassword"
+                  :type="showNewPassword ? 'text' : 'password'"
+                  autocomplete="new-password"
+                  placeholder="Enter new password"
+                  class="w-full px-3.5 py-2.5 pr-10 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
+                />
+                <button
+                  type="button"
+                  :aria-label="showNewPassword ? 'Hide new password' : 'Show new password'"
+                  class="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  @click="showNewPassword = !showNewPassword"
+                >
+                  <EyeSlashIcon v-if="showNewPassword" class="w-4 h-4" />
+                  <EyeIcon v-else class="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label
+                for="confirm-password"
+                class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
+              >
+                Confirm new password
+              </label>
+              <div class="relative">
+                <input
+                  id="confirm-password"
+                  v-model="passwordForm.confirmPassword"
+                  :type="showConfirmPassword ? 'text' : 'password'"
+                  autocomplete="new-password"
+                  placeholder="Confirm new password"
+                  class="w-full px-3.5 py-2.5 pr-10 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
+                />
+                <button
+                  type="button"
+                  :aria-label="showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'"
+                  class="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  @click="showConfirmPassword = !showConfirmPassword"
+                >
+                  <EyeSlashIcon v-if="showConfirmPassword" class="w-4 h-4" />
+                  <EyeIcon v-else class="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <p class="text-[11px] text-[var(--text-muted)]">
+            Must be at least 4 characters with 1 uppercase, 1 lowercase, 1 number, and 1 symbol.
+          </p>
+
+          <div class="flex items-center justify-end gap-2.5 pt-1">
+            <button
+              type="button"
+              class="px-3.5 py-2 rounded-xl text-xs font-medium bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)] border border-hairline text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150"
+              @click="resetPasswordForm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-mint-500 hover:bg-mint-400 text-obsidian-950 transition-colors duration-150 disabled:opacity-50"
+              :disabled="passwordLoading"
+            >
+              <span
+                v-if="passwordLoading"
+                class="w-3.5 h-3.5 border-2 border-obsidian-950/30 border-t-obsidian-950 rounded-full animate-spin"
+              />
+              <CheckIcon v-else class="w-4 h-4 stroke-[2.25]" />
+              <span>Update Password</span>
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Two-Factor Authentication -->
+      <section class="bento-card p-5 sm:p-6">
+        <SettingsTwoFactorSetup />
+      </section>
+
+      <!-- Active Sessions -->
+      <section class="bento-card p-5 sm:p-6">
+        <SettingsActiveSessions />
+      </section>
+    </div>
+
+    <!-- ==================== CREATE / EDIT CATEGORY MODAL ==================== -->
+    <Teleport to="body">
+      <Transition
+        enter-active-class="transition duration-150 ease-out"
+        enter-from-class="opacity-0"
+        enter-to-class="opacity-100"
+        leave-active-class="transition duration-150 ease-in"
+        leave-from-class="opacity-100"
+        leave-to-class="opacity-0"
+      >
+        <div
+          v-if="categoryModalOpen"
+          class="fixed inset-0 z-[65] flex items-center justify-center p-4 bg-black/65 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="editingCategory ? 'Edit Category' : 'New Category'"
+          @click.self="closeCategoryModal"
+        >
+          <div
+            class="w-full max-w-md rounded-2xl bg-[var(--bg-surface)] border border-hairline shadow-elevated overflow-hidden"
+          >
+            <div class="flex items-center justify-between px-5 py-4 border-b border-hairline">
+              <div class="flex items-center gap-3">
+                <UiCategoryIcon
+                  :icon="categoryForm.icon"
+                  :color="categoryForm.color"
+                  size="md"
+                />
+                <div>
+                  <h2 class="text-sm font-semibold text-[var(--text-primary)]">
+                    {{ editingCategory ? 'Edit Category' : 'New Category' }}
+                  </h2>
+                  <p class="text-xs text-[var(--text-muted)]">
+                    {{
+                      editingCategory
+                        ? `${editingCategory.type === 'INCOME' ? 'Income' : 'Expense'} category`
+                        : 'Choose an icon, color, and optional cap'
+                    }}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                aria-label="Close modal"
+                class="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors duration-150"
+                @click="closeCategoryModal"
+              >
+                <XMarkIcon class="w-4 h-4" />
+              </button>
+            </div>
+
+            <form class="p-5 space-y-4" @submit.prevent="handleSaveCategory">
+              <UiBaseAlert
+                v-if="categoryModalError"
+                type="error"
+                :message="categoryModalError"
+              />
+
+              <!-- Type Toggle (Create mode only) -->
+              <div
+                v-if="!editingCategory"
+                class="grid grid-cols-2 p-1 rounded-xl bg-[var(--bg-canvas)] border border-hairline"
+                role="tablist"
+                aria-label="Category type"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  :aria-selected="categoryForm.type === 'EXPENSE'"
+                  :class="[
+                    'py-2 text-xs font-semibold rounded-lg transition-colors duration-150',
+                    categoryForm.type === 'EXPENSE'
+                      ? 'bg-coral-500/15 text-coral-600 dark:text-coral-400 border border-coral-500/30'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent',
+                  ]"
+                  @click="categoryForm.type = 'EXPENSE'"
+                >
+                  Expense
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  :aria-selected="categoryForm.type === 'INCOME'"
+                  :class="[
+                    'py-2 text-xs font-semibold rounded-lg transition-colors duration-150',
+                    categoryForm.type === 'INCOME'
+                      ? 'bg-mint-500/15 text-mint-600 dark:text-mint-400 border border-mint-500/30'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent',
+                  ]"
+                  @click="categoryForm.type = 'INCOME'; categoryForm.monthlyLimit = ''"
+                >
+                  Income
+                </button>
+              </div>
+
+              <!-- Name -->
+              <div>
+                <label
+                  for="category-modal-name"
+                  class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
+                >
+                  Name
+                </label>
+                <input
+                  id="category-modal-name"
+                  ref="categoryNameInputRef"
+                  v-model="categoryForm.name"
+                  type="text"
+                  maxlength="50"
+                  required
+                  placeholder="e.g. Groceries, Consulting"
+                  class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
+                />
+              </div>
+
+              <!-- Color Swatches -->
+              <div>
+                <span class="block text-xs font-medium text-[var(--text-secondary)] mb-2">
+                  Color
+                </span>
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    v-for="swatch in CATEGORY_COLORS"
+                    :key="swatch.hex"
+                    type="button"
+                    :title="swatch.label"
+                    :aria-label="swatch.label"
+                    class="w-7 h-7 rounded-full flex items-center justify-center transition-transform duration-150 hover:scale-110 focus:outline-none"
+                    :class="
+                      categoryForm.color === swatch.hex
+                        ? 'ring-2 ring-offset-2 ring-offset-[var(--bg-surface)] ring-[var(--text-primary)]'
+                        : ''
+                    "
+                    :style="{ backgroundColor: swatch.hex }"
+                    @click="categoryForm.color = swatch.hex"
+                  >
+                    <CheckIcon
+                      v-if="categoryForm.color === swatch.hex"
+                      class="w-3.5 h-3.5 text-obsidian-950 stroke-[2.5]"
+                    />
+                  </button>
+                </div>
+              </div>
+
+              <!-- Icon Picker -->
+              <div>
+                <span class="block text-xs font-medium text-[var(--text-secondary)] mb-2">
+                  Icon
+                </span>
+                <div class="grid grid-cols-6 gap-1.5">
+                  <button
+                    v-for="item in CATEGORY_ICONS"
+                    :key="item.key"
+                    type="button"
+                    :title="item.label"
+                    :aria-label="item.label"
+                    :class="[
+                      'p-1.5 rounded-xl flex items-center justify-center border transition-colors duration-150',
+                      categoryForm.icon === item.key
+                        ? 'border-[var(--border-hairline-hover)] bg-[var(--bg-elevated)]'
+                        : 'border-transparent hover:bg-[var(--bg-elevated)]/60',
+                    ]"
+                    @click="categoryForm.icon = item.key"
+                  >
+                    <UiCategoryIcon
+                      :icon="item.key"
+                      :color="categoryForm.icon === item.key ? categoryForm.color : '#94A3B8'"
+                      size="sm"
+                    />
+                  </button>
+                </div>
+              </div>
+
+              <!-- Optional Monthly Limit (Expense only) -->
+              <div v-if="categoryForm.type === 'EXPENSE'">
+                <label
+                  for="category-modal-limit"
+                  class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
+                >
+                  Monthly Limit
+                  <span class="text-[var(--text-muted)] font-normal">(optional)</span>
+                </label>
+                <div class="relative">
+                  <span
+                    class="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-medium text-[var(--text-muted)] select-none"
+                  >
+                    {{ currencySymbol }}
+                  </span>
+                  <input
+                    id="category-modal-limit"
+                    :value="categoryForm.monthlyLimit"
+                    type="text"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    placeholder="No monthly cap"
+                    class="w-full pl-8 pr-3.5 py-2.5 text-sm tabular-nums rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
+                    @input="handleMonthlyLimitInput"
+                  />
+                </div>
+              </div>
+
+              <div class="flex items-center justify-end gap-2.5 pt-2 border-t border-hairline">
+                <button
+                  type="button"
+                  class="px-4 py-2 rounded-xl text-xs font-medium bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)] border border-hairline text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150"
+                  :disabled="categorySaving"
+                  @click="closeCategoryModal"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-mint-500 hover:bg-mint-400 text-obsidian-950 transition-colors duration-150 disabled:opacity-50"
+                  :disabled="categorySaving || !categoryForm.name.trim()"
+                >
+                  <span
+                    v-if="categorySaving"
+                    class="w-3.5 h-3.5 border-2 border-obsidian-950/30 border-t-obsidian-950 rounded-full animate-spin"
+                  />
+                  <span>{{ editingCategory ? 'Save Changes' : 'Create Category' }}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
 
     <!-- Delete Category Confirmation Modal -->
     <UiConfirmModal
       :show="showDeleteCategoryConfirm"
       title="Delete Category"
-      :message="`Are you sure you want to delete '${categoryToDelete?.name}'? Expenses with this category will need to be reassigned.`"
+      :message="`Are you sure you want to delete '${categoryToDelete?.name}'? Categories referenced by existing transactions or recurring rules cannot be deleted.`"
       confirm-text="Delete"
-      :loading="deleteLoading"
+      variant="danger"
+      :loading="categoryDeleting"
       @confirm="handleDeleteCategory"
       @cancel="showDeleteCategoryConfirm = false; categoryToDelete = null"
     />
