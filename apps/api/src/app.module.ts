@@ -8,6 +8,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
 import { SettingsModule } from './settings/settings.module';
 import { CategoryModule } from './category/category.module';
+import { RecurringModule } from './recurring/recurring.module';
 import { MailModule } from './mail/mail.module';
 
 @Module({
@@ -42,6 +43,7 @@ import { MailModule } from './mail/mail.module';
     PrismaModule,
     SettingsModule,
     CategoryModule,
+    RecurringModule,
     MailModule,
   ],
   providers: [
