@@ -9,6 +9,7 @@ import { LoggerModule } from 'nestjs-pino';
 import { SettingsModule } from './settings/settings.module';
 import { CategoryModule } from './category/category.module';
 import { RecurringModule } from './recurring/recurring.module';
+import { TransactionModule } from './transaction/transaction.module';
 import { MailModule } from './mail/mail.module';
 
 @Module({
@@ -44,6 +45,7 @@ import { MailModule } from './mail/mail.module';
     SettingsModule,
     CategoryModule,
     RecurringModule,
+    TransactionModule,
     MailModule,
   ],
   providers: [
