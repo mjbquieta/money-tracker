@@ -8,20 +8,36 @@ export default defineNuxtConfig({
     port: 3000,
   },
 
+  css: ['~/assets/css/main.css'],
+
   app: {
     head: {
       title: 'Prospera',
       titleTemplate: '%s | Prospera',
       meta: [
-        { name: 'description', content: 'Prospera helps you track your money, manage expenses, and build healthier financial habits — so you can focus on growing your future with confidence.' },
-        { name: 'theme-color', content: '#16a34a' },
+        {
+          name: 'description',
+          content:
+            'Prospera — calm, continuous personal cashflow tracking for monthly budgets, activity, and automated recurring finances.',
+        },
+        { name: 'theme-color', content: '#0B0E14' },
       ],
       link: [
         { rel: 'icon', type: 'image/png', href: '/prospera-icon.png' },
+        { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
+        {
+          rel: 'preconnect',
+          href: 'https://fonts.gstatic.com',
+          crossorigin: '',
+        },
+        {
+          rel: 'stylesheet',
+          href: 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap',
+        },
       ],
       script: [
         {
-          innerHTML: `(function(){var t=localStorage.getItem('theme-preference');if(t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches))document.documentElement.classList.add('dark')})()`,
+          innerHTML: `(function(){var t=localStorage.getItem('theme-preference');if(t!=='light'&&(t!=='system'||matchMedia('(prefers-color-scheme:dark)').matches))document.documentElement.classList.add('dark')})()`,
         },
       ],
     },
@@ -44,14 +60,19 @@ export default defineNuxtConfig({
 
   modules: ['@pinia/nuxt', '@nuxtjs/tailwindcss', '@vite-pwa/nuxt'],
 
+  tailwindcss: {
+    cssPath: '~/assets/css/main.css',
+  },
+
   pwa: {
     registerType: 'autoUpdate',
     manifest: {
       name: 'Prospera',
       short_name: 'Prospera',
-      description: 'Personal finance management — track money, manage expenses, build healthier financial habits.',
-      theme_color: '#16a34a',
-      background_color: '#f8fafc',
+      description:
+        'Personal cashflow management — track income, expenses, budgets, and recurring bills.',
+      theme_color: '#0B0E14',
+      background_color: '#0B0E14',
       display: 'standalone',
       orientation: 'portrait-primary',
       icons: [

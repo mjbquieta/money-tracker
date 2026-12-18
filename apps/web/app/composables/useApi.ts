@@ -1,24 +1,42 @@
 import type { ApiError, ApiEnvelope, ApiErrorEnvelope, ApiResponseMeta } from '~/types';
 
+function resolveClientTimezone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
 export function useApi() {
   const config = useRuntimeConfig();
   const baseUrl = config.public.apiBaseUrl;
-  const { getAccessToken, refreshAccessToken, clearAccessToken, isTokenExpired, sessionExpired } = useAuthInterceptor();
+  const { getAccessToken, refreshAccessToken, isTokenExpired, sessionExpired } =
+    useAuthInterceptor();
 
   function parseResponse<T>(
-    json: any,
+    json: unknown,
     ok: boolean,
   ): { data: T | null; error: ApiError | null; meta: ApiResponseMeta | null } {
+    const body = json as Record<string, unknown> | null;
+
     if (!ok) {
-      if (json.error && json.meta) {
-        const envelope = json as ApiErrorEnvelope;
+      if (body && body.error && body.meta) {
+        const envelope = body as unknown as ApiErrorEnvelope;
         return { data: null, error: envelope.error, meta: envelope.meta };
       }
-      return { data: null, error: json as ApiError, meta: null };
+      return {
+        data: null,
+        error: (body as unknown as ApiError) || {
+          statusCode: 500,
+          message: 'Request failed.',
+        },
+        meta: null,
+      };
     }
 
-    if (json.data !== undefined && json.meta) {
-      const envelope = json as ApiEnvelope<T>;
+    if (body && body.data !== undefined && body.meta) {
+      const envelope = body as unknown as ApiEnvelope<T>;
       return { data: envelope.data, error: null, meta: envelope.meta };
     }
 
@@ -35,32 +53,46 @@ export function useApi() {
     '/api/v1/users/register',
   ];
 
+  async function ensureAuthToken(endpoint: string): Promise<{
+    token: string | null;
+    unauthorized: boolean;
+  }> {
+    let token = getAccessToken();
+    const isPublic = publicEndpoints.some((p) => endpoint.startsWith(p));
+
+    if (!isPublic && (!token || isTokenExpired())) {
+      const refreshed = await refreshAccessToken();
+      if (refreshed) {
+        token = refreshed;
+      } else if (!sessionExpired.value) {
+        if (import.meta.client && localStorage.getItem('user')) {
+          localStorage.removeItem('user');
+          navigateTo('/auth/login', { replace: true });
+        }
+        return { token: null, unauthorized: true };
+      }
+    }
+
+    return { token, unauthorized: false };
+  }
+
   async function request<T>(
     endpoint: string,
     options: RequestInit = {},
   ): Promise<{ data: T | null; error: ApiError | null; meta: ApiResponseMeta | null }> {
     try {
-      let token = getAccessToken();
-      const isPublic = publicEndpoints.some((p) => endpoint.startsWith(p));
-
-      // If token is missing or expired, try to refresh before making the request
-      // Skip for public endpoints that don't need authentication
-      if (!isPublic && (!token || isTokenExpired())) {
-        const refreshed = await refreshAccessToken();
-        if (refreshed) {
-          token = refreshed;
-        } else if (!sessionExpired.value) {
-          // Refresh failed on fresh page load (no modal shown) — redirect to login
-          if (import.meta.client && localStorage.getItem('user')) {
-            localStorage.removeItem('user');
-            navigateTo('/auth/login', { replace: true });
-          }
-          return { data: null, error: { statusCode: 401, message: 'Please log in.' }, meta: null };
-        }
+      const { token, unauthorized } = await ensureAuthToken(endpoint);
+      if (unauthorized) {
+        return {
+          data: null,
+          error: { statusCode: 401, message: 'Please log in.' },
+          meta: null,
+        };
       }
 
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
+        'X-Timezone': resolveClientTimezone(),
         ...(options.headers as Record<string, string>),
       };
 
@@ -87,12 +119,13 @@ export function useApi() {
             credentials: 'include',
           });
 
+          if (retryResponse.status === 204) {
+            return { data: null, error: null, meta: null };
+          }
           const retryJson = await retryResponse.json();
           return parseResponse<T>(retryJson, retryResponse.ok);
         }
 
-        // Refresh failed — modal shows if user had active session,
-        // otherwise redirect to login for fresh page load
         if (!sessionExpired.value && import.meta.client) {
           localStorage.removeItem('user');
           navigateTo('/auth/login', { replace: true });
@@ -104,9 +137,13 @@ export function useApi() {
         };
       }
 
+      if (response.status === 204) {
+        return { data: null, error: null, meta: null };
+      }
+
       const json = await response.json();
       return parseResponse<T>(json, response.ok);
-    } catch (err) {
+    } catch {
       return {
         data: null,
         error: {
@@ -116,6 +153,62 @@ export function useApi() {
         meta: null,
       };
     }
+  }
+
+  async function downloadCsv(endpoint: string, filename: string): Promise<void> {
+    if (!import.meta.client) return;
+
+    const { token, unauthorized } = await ensureAuthToken(endpoint);
+    if (unauthorized) {
+      throw new Error('Please log in.');
+    }
+
+    const headers: Record<string, string> = {
+      Accept: 'text/csv',
+      'X-Timezone': resolveClientTimezone(),
+    };
+
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+
+    let response = await fetch(`${baseUrl}${endpoint}`, {
+      method: 'GET',
+      headers,
+      credentials: 'include',
+    });
+
+    if (response.status === 401) {
+      const newToken = await refreshAccessToken();
+      if (newToken) {
+        headers['Authorization'] = `Bearer ${newToken}`;
+        response = await fetch(`${baseUrl}${endpoint}`, {
+          method: 'GET',
+          headers,
+          credentials: 'include',
+        });
+      } else {
+        if (!sessionExpired.value) {
+          localStorage.removeItem('user');
+          navigateTo('/auth/login', { replace: true });
+        }
+        throw new Error('Session expired. Please log in again.');
+      }
+    }
+
+    if (!response.ok) {
+      throw new Error(`Failed to export CSV (${response.status})`);
+    }
+
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   }
 
   function get<T>(endpoint: string) {
@@ -147,5 +240,5 @@ export function useApi() {
     return request<T>(endpoint, { method: 'DELETE' });
   }
 
-  return { get, post, put, patch, del };
+  return { get, post, put, patch, del, downloadCsv };
 }
