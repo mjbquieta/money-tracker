@@ -253,7 +253,7 @@ describe('CategoryService', () => {
           monthlyLimit: 500,
         }),
       );
-      prisma.category.findFirst.mockResolvedValueOnce(null);
+      prisma.category.findUnique.mockResolvedValueOnce(null);
       prisma.category.update.mockResolvedValue(
         createTestCategory({
           id: 'cat-1',
@@ -293,26 +293,121 @@ describe('CategoryService', () => {
     });
 
     it('throws ConflictException when renaming to an existing active category name of same type', async () => {
-      prisma.category.findFirst
-        .mockResolvedValueOnce(
-          createTestCategory({
-            id: 'cat-1',
-            userId,
-            name: 'Old',
-            type: 'EXPENSE',
-          }),
-        )
-        .mockResolvedValueOnce(
-          createTestCategory({
-            id: 'cat-2',
-            userId,
-            name: 'Transport',
-            type: 'EXPENSE',
-          }),
-        );
+      prisma.category.findFirst.mockResolvedValueOnce(
+        createTestCategory({
+          id: 'cat-1',
+          userId,
+          name: 'Old',
+          type: 'EXPENSE',
+        }),
+      );
+      prisma.category.findUnique.mockResolvedValueOnce(
+        createTestCategory({
+          id: 'cat-2',
+          userId,
+          name: 'Transport',
+          type: 'EXPENSE',
+          deletedAt: null,
+        }),
+      );
 
       await expect(
         service.update(userId, 'cat-1', { name: 'Transport' }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('hard-deletes an unreferenced soft-deleted category holding the target name before renaming', async () => {
+      prisma.category.findFirst.mockResolvedValueOnce(
+        createTestCategory({
+          id: 'cat-cafe',
+          userId,
+          name: 'Cafe',
+          type: 'EXPENSE',
+        }),
+      );
+      prisma.category.findUnique.mockResolvedValueOnce(
+        createTestCategory({
+          id: 'cat-coffee-deleted',
+          userId,
+          name: 'Coffee',
+          type: 'EXPENSE',
+          deletedAt: new Date(),
+        }),
+      );
+      prisma.transaction.count.mockResolvedValueOnce(0);
+      prisma.recurringRule.count.mockResolvedValueOnce(0);
+      prisma.category.delete.mockResolvedValueOnce(
+        createTestCategory({ id: 'cat-coffee-deleted' }),
+      );
+      prisma.category.update.mockResolvedValueOnce(
+        createTestCategory({
+          id: 'cat-cafe',
+          userId,
+          name: 'Coffee',
+          type: 'EXPENSE',
+        }),
+      );
+
+      const result = await service.update(userId, 'cat-cafe', {
+        name: 'Coffee',
+      });
+
+      expect(prisma.category.delete).toHaveBeenCalledWith({
+        where: { id: 'cat-coffee-deleted' },
+      });
+      expect(prisma.category.update).toHaveBeenCalledWith({
+        where: { id: 'cat-cafe' },
+        data: { name: 'Coffee' },
+      });
+      expect(result.name).toBe('Coffee');
+    });
+
+    it('throws ConflictException when renaming to a soft-deleted category name that still has historical references', async () => {
+      prisma.category.findFirst.mockResolvedValueOnce(
+        createTestCategory({
+          id: 'cat-cafe',
+          userId,
+          name: 'Cafe',
+          type: 'EXPENSE',
+        }),
+      );
+      prisma.category.findUnique.mockResolvedValueOnce(
+        createTestCategory({
+          id: 'cat-coffee-deleted',
+          userId,
+          name: 'Coffee',
+          type: 'EXPENSE',
+          deletedAt: new Date(),
+        }),
+      );
+      prisma.transaction.count.mockResolvedValueOnce(2);
+      prisma.recurringRule.count.mockResolvedValueOnce(0);
+
+      await expect(
+        service.update(userId, 'cat-cafe', { name: 'Coffee' }),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.category.delete).not.toHaveBeenCalled();
+    });
+
+    it('maps Prisma P2002 unique constraint error on update to ConflictException', async () => {
+      prisma.category.findFirst.mockResolvedValueOnce(
+        createTestCategory({
+          id: 'cat-1',
+          userId,
+          name: 'Cafe',
+          type: 'EXPENSE',
+        }),
+      );
+      prisma.category.findUnique.mockResolvedValueOnce(null);
+      prisma.category.update.mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+          code: 'P2002',
+          clientVersion: '7.2.0',
+        }),
+      );
+
+      await expect(
+        service.update(userId, 'cat-1', { name: 'Coffee' }),
       ).rejects.toThrow(ConflictException);
     });
   });

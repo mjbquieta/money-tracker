@@ -213,6 +213,7 @@ export class CategoryService {
     this.assertMonthlyLimitAllowed(category.type, dto.monthlyLimit);
 
     let trimmedName: string | undefined;
+    let softDeletedConflictId: string | null = null;
     if (dto.name !== undefined) {
       trimmedName = dto.name.trim();
       if (!trimmedName) {
@@ -220,40 +221,82 @@ export class CategoryService {
       }
 
       if (trimmedName !== category.name) {
-        const duplicate = await this.prisma.category.findFirst({
+        const conflicting = await this.prisma.category.findUnique({
           where: {
-            userId,
-            name: trimmedName,
-            type: category.type,
-            id: { not: id },
-            deletedAt: null,
+            userId_name_type: {
+              userId,
+              name: trimmedName,
+              type: category.type,
+            },
           },
         });
 
-        if (duplicate) {
-          throw new ConflictException(
-            'Category with this name and type already exists',
-          );
+        if (conflicting && conflicting.id !== id) {
+          if (!conflicting.deletedAt) {
+            throw new ConflictException(
+              'Category with this name and type already exists',
+            );
+          }
+
+          const [txRefs, ruleRefs] = await Promise.all([
+            this.prisma.transaction.count({
+              where: { categoryId: conflicting.id },
+            }),
+            this.prisma.recurringRule.count({
+              where: { categoryId: conflicting.id },
+            }),
+          ]);
+
+          if (txRefs > 0 || ruleRefs > 0) {
+            throw new ConflictException(
+              'Cannot rename to this name because a deleted category with historical records already holds it',
+            );
+          }
+
+          softDeletedConflictId = conflicting.id;
         }
       }
     }
 
-    const updated = await this.prisma.category.update({
-      where: { id },
-      data: {
-        ...(trimmedName !== undefined ? { name: trimmedName } : {}),
-        ...(dto.color !== undefined ? { color: dto.color } : {}),
-        ...(dto.icon !== undefined ? { icon: dto.icon } : {}),
-        ...(dto.monthlyLimit !== undefined
-          ? {
-              monthlyLimit:
-                category.type === 'EXPENSE' ? dto.monthlyLimit : null,
-            }
-          : {}),
-      },
-    });
+    const updateData = {
+      ...(trimmedName !== undefined ? { name: trimmedName } : {}),
+      ...(dto.color !== undefined ? { color: dto.color } : {}),
+      ...(dto.icon !== undefined ? { icon: dto.icon } : {}),
+      ...(dto.monthlyLimit !== undefined
+        ? {
+            monthlyLimit: category.type === 'EXPENSE' ? dto.monthlyLimit : null,
+          }
+        : {}),
+    };
 
-    return this.serializeCategory(updated);
+    try {
+      const updated = softDeletedConflictId
+        ? await this.prisma.$transaction(async (tx) => {
+            await tx.category.delete({
+              where: { id: softDeletedConflictId },
+            });
+            return tx.category.update({
+              where: { id },
+              data: updateData,
+            });
+          })
+        : await this.prisma.category.update({
+            where: { id },
+            data: updateData,
+          });
+
+      return this.serializeCategory(updated);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException(
+          'Category with this name and type already exists',
+        );
+      }
+      throw error;
+    }
   }
 
   async remove(userId: string, id: string): Promise<{ deleted: true }> {
