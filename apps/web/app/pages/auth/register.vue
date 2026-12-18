@@ -1,95 +1,71 @@
 <script setup lang="ts">
-import type { RegisterPayload } from '~/types';
 import {
   ArrowRightIcon,
-  ArrowLeftIcon,
-  CheckCircleIcon,
-  SparklesIcon,
+  AtSymbolIcon,
+  EnvelopeIcon,
+  LockClosedIcon,
+  UserIcon,
 } from '@heroicons/vue/24/outline';
+import type { CurrencyCode, RegisterPayload } from '~/types';
+import { SUPPORTED_CURRENCIES } from '~/utils/format';
 
 definePageMeta({
   layout: 'auth',
 });
 
+useHead({
+  title: 'Create account',
+});
+
 const authStore = useAuthStore();
 const router = useRouter();
 
-const steps = [
-  { label: 'Account Info' },
-  { label: 'Currency' },
-];
+const form = reactive({
+  name: '',
+  username: '',
+  email: '',
+  password: '',
+  confirmPassword: '',
+  currency: 'USD' as CurrencyCode,
+});
 
-const currentStep = ref(0);
 const loading = ref(false);
 const error = ref<string | string[] | null>(null);
 
-const infoForm = reactive({
-  email: '',
-  name: '',
-  username: '',
-  password: '',
-  confirmPassword: '',
-});
-
-const currencyForm = reactive({
-  currency: 'PHP',
-});
-
-function validateInfoStep(): boolean {
-  if (!infoForm.email || !infoForm.name || !infoForm.username || !infoForm.password) {
+function validate(): boolean {
+  if (
+    !form.name.trim() ||
+    !form.username.trim() ||
+    !form.email.trim() ||
+    !form.password
+  ) {
     error.value = 'Please fill in all required fields.';
     return false;
   }
-  if (infoForm.password !== infoForm.confirmPassword) {
+  if (form.password !== form.confirmPassword) {
     error.value = 'Passwords do not match.';
     return false;
   }
-  if (infoForm.password.length < 4) {
+  if (form.password.length < 4) {
     error.value = 'Password must be at least 4 characters.';
     return false;
   }
   return true;
 }
 
-function validateCurrencyStep(): boolean {
-  if (!currencyForm.currency) {
-    error.value = 'Please select a currency.';
-    return false;
-  }
-  return true;
-}
-
-function nextStep() {
-  error.value = null;
-
-  if (currentStep.value === 0 && !validateInfoStep()) return;
-
-  if (currentStep.value < steps.length - 1) {
-    currentStep.value++;
-  }
-}
-
-function prevStep() {
-  error.value = null;
-  if (currentStep.value > 0) {
-    currentStep.value--;
-  }
-}
-
 async function handleSubmit() {
   error.value = null;
-
-  if (!validateCurrencyStep()) return;
+  if (!validate()) return;
 
   loading.value = true;
 
   const payload: RegisterPayload = {
-    email: infoForm.email,
-    name: infoForm.name,
-    username: infoForm.username,
-    password: infoForm.password,
+    name: form.name.trim(),
+    username: form.username.trim(),
+    email: form.email.trim(),
+    password: form.password,
     settings: {
-      currency: currencyForm.currency,
+      currency: form.currency,
     },
   };
 
@@ -102,101 +78,195 @@ async function handleSubmit() {
     return;
   }
 
-  router.push('/dashboard');
+  router.push('/overview');
 }
 </script>
 
 <template>
   <div>
-    <div class="text-center mb-6">
-      <div class="inline-flex items-center gap-2 px-3 py-1.5 bg-success-50 dark:bg-success-900/30 border border-success-200 dark:border-success-800 rounded-full mb-4">
-        <SparklesIcon class="w-4 h-4 text-success-600 dark:text-success-400" />
-        <span class="text-xs font-semibold text-success-700 dark:text-success-300">100% Free</span>
-      </div>
-      <h2 class="text-2xl font-bold text-secondary-900 dark:text-secondary-100">
+    <div class="mb-6">
+      <p class="eyebrow mb-1.5">Get started</p>
+      <h1 class="text-xl font-semibold text-[var(--text-primary)] tracking-tight">
         Create your account
-      </h2>
-      <p class="text-secondary-500 dark:text-secondary-400 mt-2">Start tracking your finances today</p>
+      </h1>
+      <p class="text-sm text-[var(--text-secondary)] mt-1">
+        Set up your workspace in seconds — default categories are seeded automatically.
+      </p>
     </div>
 
-    <!-- Step Indicator -->
-    <div class="flex items-center justify-center gap-3 mb-8">
-      <div
-        v-for="(step, index) in steps"
-        :key="index"
-        class="flex items-center"
-      >
-        <div
-          class="flex items-center gap-2 px-4 py-2 rounded-full transition-all"
-          :class="index <= currentStep
-            ? 'bg-primary-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-300'
-            : 'bg-secondary-50 dark:bg-secondary-800 text-secondary-400 dark:text-secondary-500'"
-        >
-          <div
-            class="w-6 h-6 rounded-full flex items-center justify-center text-sm font-bold transition-all"
-            :class="index < currentStep
-              ? 'bg-primary-500 text-white'
-              : index === currentStep
-                ? 'bg-primary-500 text-white'
-                : 'bg-secondary-200 dark:bg-secondary-700 text-secondary-500 dark:text-secondary-400'"
+    <UiBaseAlert v-if="error" type="error" :message="error" class="mb-5" />
+
+    <form class="space-y-4" @submit.prevent="handleSubmit">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div>
+          <label
+            for="register-name"
+            class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
           >
-            <CheckCircleIcon v-if="index < currentStep" class="w-4 h-4" />
-            <span v-else>{{ index + 1 }}</span>
+            Full name
+          </label>
+          <div class="relative">
+            <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+              <UserIcon class="w-4 h-4 text-[var(--text-muted)]" />
+            </div>
+            <input
+              id="register-name"
+              v-model="form.name"
+              type="text"
+              maxlength="40"
+              autocomplete="name"
+              placeholder="Alex Rivera"
+              required
+              class="w-full pl-10 pr-3 py-2.5 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
+            />
           </div>
-          <span class="text-sm font-medium hidden sm:inline">{{ step.label }}</span>
         </div>
-        <div
-          v-if="index < steps.length - 1"
-          class="w-8 h-0.5 mx-2"
-          :class="index < currentStep ? 'bg-primary-500' : 'bg-secondary-200 dark:bg-secondary-700'"
+
+        <div>
+          <label
+            for="register-username"
+            class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
+          >
+            Username
+          </label>
+          <div class="relative">
+            <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+              <AtSymbolIcon class="w-4 h-4 text-[var(--text-muted)]" />
+            </div>
+            <input
+              id="register-username"
+              v-model="form.username"
+              type="text"
+              autocomplete="username"
+              placeholder="alexr"
+              required
+              class="w-full pl-10 pr-3 py-2.5 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <label
+          for="register-email"
+          class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
+        >
+          Email address
+        </label>
+        <div class="relative">
+          <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+            <EnvelopeIcon class="w-4 h-4 text-[var(--text-muted)]" />
+          </div>
+          <input
+            id="register-email"
+            v-model="form.email"
+            type="email"
+            autocomplete="email"
+            placeholder="you@example.com"
+            required
+            class="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
+          />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div>
+          <label
+            for="register-password"
+            class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
+          >
+            Password
+          </label>
+          <div class="relative">
+            <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+              <LockClosedIcon class="w-4 h-4 text-[var(--text-muted)]" />
+            </div>
+            <input
+              id="register-password"
+              v-model="form.password"
+              type="password"
+              autocomplete="new-password"
+              placeholder="Strong password"
+              required
+              class="w-full pl-10 pr-3 py-2.5 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label
+            for="register-confirm-password"
+            class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
+          >
+            Confirm password
+          </label>
+          <div class="relative">
+            <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+              <LockClosedIcon class="w-4 h-4 text-[var(--text-muted)]" />
+            </div>
+            <input
+              id="register-confirm-password"
+              v-model="form.confirmPassword"
+              type="password"
+              autocomplete="new-password"
+              placeholder="Repeat password"
+              required
+              class="w-full pl-10 pr-3 py-2.5 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
+            />
+          </div>
+        </div>
+      </div>
+
+      <p class="text-[11px] text-[var(--text-muted)] -mt-1">
+        Include uppercase, lowercase, a number, and a symbol.
+      </p>
+
+      <div>
+        <label
+          for="register-currency"
+          class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
+        >
+          Display currency
+        </label>
+        <select
+          id="register-currency"
+          v-model="form.currency"
+          class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150 dark:[color-scheme:dark]"
+        >
+          <option
+            v-for="curr in SUPPORTED_CURRENCIES"
+            :key="curr.code"
+            :value="curr.code"
+          >
+            {{ curr.code }} ({{ curr.symbol }}) — {{ curr.name }}
+          </option>
+        </select>
+      </div>
+
+      <button
+        type="submit"
+        class="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-mint-500 hover:bg-mint-400 text-obsidian-950 font-semibold text-sm transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60 disabled:opacity-50 group"
+        :disabled="loading"
+      >
+        <span
+          v-if="loading"
+          class="w-4 h-4 border-2 border-obsidian-950/30 border-t-obsidian-950 rounded-full animate-spin"
         />
-      </div>
-    </div>
-
-    <UiBaseAlert v-if="error" type="error" :message="error" class="mb-6" />
-
-    <form @submit.prevent="currentStep === steps.length - 1 ? handleSubmit() : nextStep()">
-      <FormsRegisterStepInfo
-        v-if="currentStep === 0"
-        v-model="infoForm"
-      />
-
-      <FormsRegisterStepCurrency
-        v-if="currentStep === 1"
-        v-model="currencyForm"
-      />
-
-      <div class="mt-8 flex justify-between gap-4">
-        <button
-          v-if="currentStep > 0"
-          type="button"
-          class="flex items-center gap-2 px-5 py-3 text-secondary-600 dark:text-secondary-400 hover:text-secondary-800 dark:hover:text-secondary-200 hover:bg-secondary-50 dark:hover:bg-secondary-800 border border-secondary-200 dark:border-secondary-700 rounded-xl transition-colors font-medium group"
-          @click="prevStep"
-        >
-          <ArrowLeftIcon class="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-          Previous
-        </button>
-        <div v-else />
-
-        <button
-          type="submit"
-          class="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white rounded-xl transition-all shadow-card hover:shadow-card-hover font-semibold disabled:opacity-50 group"
-          :disabled="loading"
-        >
-          <span v-if="loading" class="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
-          <template v-else>
-            {{ currentStep === steps.length - 1 ? 'Create Account' : 'Continue' }}
-            <ArrowRightIcon class="w-5 h-5 group-hover:translate-x-1 transition-transform" />
-          </template>
-        </button>
-      </div>
+        <template v-else>
+          <span>Create account</span>
+          <ArrowRightIcon class="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5" />
+        </template>
+      </button>
     </form>
 
-    <div class="mt-8 pt-6 border-t border-secondary-100 dark:border-secondary-700">
-      <p class="text-center text-sm text-secondary-500 dark:text-secondary-400">
+    <div class="mt-6 pt-5 border-t border-hairline text-center">
+      <p class="text-xs text-[var(--text-secondary)]">
         Already have an account?
-        <NuxtLink to="/auth/login" class="text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 font-semibold ml-1">
-          Sign in here
+        <NuxtLink
+          to="/auth/login"
+          class="font-semibold text-mint-600 dark:text-mint-400 hover:underline ml-1"
+        >
+          Sign in
         </NuxtLink>
       </p>
     </div>

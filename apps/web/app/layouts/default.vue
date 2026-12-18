@@ -1,426 +1,298 @@
 <script setup lang="ts">
 import {
-  HomeIcon,
-  CalendarDaysIcon,
+  ArrowPathIcon,
+  ArrowRightStartOnRectangleIcon,
+  ArrowsRightLeftIcon,
+  ChartPieIcon,
   Cog6ToothIcon,
-  ArrowRightOnRectangleIcon,
-  UserCircleIcon,
-  Bars3Icon,
-  XMarkIcon,
-  ChevronDownIcon,
-  ClipboardDocumentListIcon,
-  FlagIcon,
-  CurrencyDollarIcon,
-  TruckIcon,
-  TableCellsIcon,
-} from "@heroicons/vue/24/outline";
+  PlusIcon,
+  Squares2X2Icon,
+} from '@heroicons/vue/24/outline';
 
 const authStore = useAuthStore();
-const mounted = ref(false);
-const mobileMenuOpen = ref(false);
-const accountMenuOpen = ref(false);
-const moreMenuOpen = ref(false);
-
+const drawerStore = useTransactionDrawerStore();
 const route = useRoute();
 
-const isMoreRouteActive = computed(() =>
-  ['/financial-goals', '/debts', '/vehicles'].some(p => route.path.startsWith(p))
-);
+const accountMenuOpen = ref(false);
 
-// Initialize keyboard shortcuts
-useKeyboardShortcuts();
+const navItems = [
+  { label: 'Overview', to: '/overview', icon: Squares2X2Icon },
+  { label: 'Activity', to: '/activity', icon: ArrowsRightLeftIcon },
+  { label: 'Budgets', to: '/budgets', icon: ChartPieIcon },
+  { label: 'Recurring', to: '/recurring', icon: ArrowPathIcon },
+] as const;
 
-// Close menus on route change
-watch(
-  () => route.path,
-  () => {
-    mobileMenuOpen.value = false;
-    accountMenuOpen.value = false;
-    moreMenuOpen.value = false;
-  },
-);
+const mobileLeftNav = navItems.slice(0, 2);
+const mobileRightNav = navItems.slice(2, 4);
 
-// Close dropdowns when clicking outside
-function handleClickOutside(event: MouseEvent) {
-  const target = event.target as HTMLElement;
-  if (!target.closest(".account-menu-container")) {
-    accountMenuOpen.value = false;
+function isNavActive(path: string): boolean {
+  return route.path === path || route.path.startsWith(`${path}/`);
+}
+
+const userInitials = computed(() => {
+  const name = authStore.user?.name?.trim();
+  if (name) {
+    const parts = name.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0]![0]}${parts[parts.length - 1]![0]}`.toUpperCase();
+    }
+    return name.slice(0, 2).toUpperCase();
   }
-  if (!target.closest(".more-menu-container")) {
-    moreMenuOpen.value = false;
+  const fallback = authStore.user?.username || authStore.user?.email || 'P';
+  return fallback.slice(0, 2).toUpperCase();
+});
+
+const displayName = computed(
+  () => authStore.user?.name || authStore.user?.username || 'Account',
+);
+
+function handleOpenNew() {
+  drawerStore.openNew('EXPENSE');
+}
+
+function handleClickOutside(event: MouseEvent) {
+  const target = event.target as HTMLElement | null;
+  if (!target?.closest('.account-menu-container')) {
+    accountMenuOpen.value = false;
   }
 }
 
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && accountMenuOpen.value) {
+    accountMenuOpen.value = false;
+  }
+}
+
+watch(
+  () => route.path,
+  () => {
+    accountMenuOpen.value = false;
+  },
+);
+
 onMounted(() => {
-  // Ensure auth state is hydrated from localStorage before showing nav
   authStore.hydrateFromStorage();
-  mounted.value = true;
-  document.addEventListener("click", handleClickOutside);
+  document.addEventListener('click', handleClickOutside);
+  window.addEventListener('keydown', handleKeydown);
 });
 
 onUnmounted(() => {
-  document.removeEventListener("click", handleClickOutside);
+  document.removeEventListener('click', handleClickOutside);
+  window.removeEventListener('keydown', handleKeydown);
 });
 </script>
 
 <template>
-  <div class="min-h-screen bg-secondary-50 dark:bg-secondary-950 flex flex-col">
-    <header class="bg-white dark:bg-secondary-900 border-b border-secondary-200 dark:border-secondary-700 sticky top-0 z-50">
-      <nav class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div class="flex justify-between h-14 sm:h-16 items-center">
-          <!-- Logo -->
-          <NuxtLink to="/" class="flex items-center gap-2 group flex-shrink-0">
+  <div class="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col">
+    <!-- Sticky Top Header -->
+    <header
+      class="sticky top-0 z-40 h-14 md:h-[60px] bg-[var(--bg-canvas)]/85 backdrop-blur-md border-b border-hairline"
+    >
+      <!-- Desktop Top Bar (>= md) -->
+      <div
+        class="hidden md:grid grid-cols-[1fr_auto_1fr] items-center h-full max-w-7xl mx-auto px-6 lg:px-8 gap-4"
+      >
+        <!-- Left: Brand -->
+        <div class="flex items-center">
+          <NuxtLink
+            to="/overview"
+            class="inline-flex items-center gap-2.5 group focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60 rounded-lg"
+          >
             <img
               src="/prospera-icon.png"
               alt="Prospera"
-              class="w-8 h-8 sm:w-10 sm:h-10 group-hover:scale-105 transition-transform"
+              class="w-7 h-7 rounded-lg transition-transform duration-150 group-hover:scale-105"
             />
-            <span
-              class="text-lg sm:text-xl font-bold bg-gradient-to-r from-primary-600 to-primary-800 bg-clip-text text-transparent hidden xs:inline"
-            >
+            <span class="text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
               Prospera
             </span>
           </NuxtLink>
-
-          <!-- Desktop Navigation -->
-          <div v-if="mounted" class="hidden md:flex items-center gap-2">
-            <template v-if="authStore.isAuthenticated">
-              <NuxtLink
-                to="/dashboard"
-                data-tour="dashboard"
-                class="flex items-center gap-2 px-4 py-2 text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50 rounded-lg transition-colors"
-                active-class="!text-primary-700 dark:!text-primary-400 !bg-primary-100 dark:!bg-primary-900/50 font-medium"
-              >
-                <HomeIcon class="w-5 h-5" />
-                <span>Dashboard</span>
-              </NuxtLink>
-              <NuxtLink
-                to="/budget-periods"
-                data-tour="budget-periods"
-                class="flex items-center gap-2 px-4 py-2 text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50 rounded-lg transition-colors"
-                active-class="!text-primary-700 dark:!text-primary-400 !bg-primary-100 dark:!bg-primary-900/50 font-medium"
-              >
-                <CalendarDaysIcon class="w-5 h-5" />
-                <span>Budget Periods</span>
-              </NuxtLink>
-              <NuxtLink
-                to="/personal-budgets"
-                data-tour="personal-budgets"
-                class="flex items-center gap-2 px-4 py-2 text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50 rounded-lg transition-colors"
-                active-class="!text-primary-700 dark:!text-primary-400 !bg-primary-100 dark:!bg-primary-900/50 font-medium"
-              >
-                <ClipboardDocumentListIcon class="w-5 h-5" />
-                <span>Personal Budgets</span>
-              </NuxtLink>
-              <!-- More Dropdown -->
-              <div class="relative more-menu-container" data-tour="more">
-                <button
-                  class="flex items-center gap-2 px-4 py-2 rounded-lg transition-colors"
-                  :class="isMoreRouteActive
-                    ? '!text-primary-700 dark:!text-primary-400 !bg-primary-100 dark:!bg-primary-900/50 font-medium'
-                    : 'text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50'"
-                  @click.stop="moreMenuOpen = !moreMenuOpen"
-                >
-                  <TableCellsIcon class="w-5 h-5" />
-                  <span>More</span>
-                  <ChevronDownIcon
-                    class="w-3.5 h-3.5 transition-transform"
-                    :class="{ 'rotate-180': moreMenuOpen }"
-                  />
-                </button>
-
-                <Transition
-                  enter-active-class="transition duration-150 ease-out"
-                  enter-from-class="opacity-0 scale-95"
-                  enter-to-class="opacity-100 scale-100"
-                  leave-active-class="transition duration-100 ease-in"
-                  leave-from-class="opacity-100 scale-100"
-                  leave-to-class="opacity-0 scale-95"
-                >
-                  <div
-                    v-if="moreMenuOpen"
-                    class="absolute left-0 mt-2 w-52 bg-white dark:bg-secondary-800 rounded-xl shadow-elevated border border-secondary-100 dark:border-secondary-700 py-1 z-50"
-                  >
-                    <NuxtLink
-                      to="/financial-goals"
-                      class="flex items-center gap-3 px-4 py-2.5 text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50 transition-colors"
-                      active-class="!text-primary-700 dark:!text-primary-400 !bg-primary-50 dark:!bg-primary-900/50 font-medium"
-                    >
-                      <FlagIcon class="w-5 h-5" />
-                      <span>Goals</span>
-                    </NuxtLink>
-                    <NuxtLink
-                      to="/debts"
-                      class="flex items-center gap-3 px-4 py-2.5 text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50 transition-colors"
-                      active-class="!text-primary-700 dark:!text-primary-400 !bg-primary-50 dark:!bg-primary-900/50 font-medium"
-                    >
-                      <CurrencyDollarIcon class="w-5 h-5" />
-                      <span>Debts</span>
-                    </NuxtLink>
-                    <NuxtLink
-                      to="/vehicles"
-                      class="flex items-center gap-3 px-4 py-2.5 text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50 transition-colors"
-                      active-class="!text-primary-700 dark:!text-primary-400 !bg-primary-50 dark:!bg-primary-900/50 font-medium"
-                    >
-                      <TruckIcon class="w-5 h-5" />
-                      <span>Vehicles</span>
-                    </NuxtLink>
-                  </div>
-                </Transition>
-              </div>
-              <div data-tour="notifications">
-                <UiNotificationBell />
-              </div>
-              <div data-tour="theme-toggle">
-                <UiThemeToggle size="md" />
-              </div>
-              <div class="w-px h-8 bg-secondary-200 dark:bg-secondary-700 mx-2" />
-
-              <!-- Account Dropdown -->
-              <div class="relative account-menu-container">
-                <button
-                  class="flex items-center gap-2 px-3 py-2 text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50 rounded-lg transition-colors"
-                  @click.stop="accountMenuOpen = !accountMenuOpen"
-                >
-                  <UserCircleIcon class="w-5 h-5" />
-                  <span class="text-sm font-medium">{{
-                    authStore.user?.name
-                  }}</span>
-                  <ChevronDownIcon
-                    class="w-4 h-4 transition-transform"
-                    :class="{ 'rotate-180': accountMenuOpen }"
-                  />
-                </button>
-
-                <!-- Dropdown Menu -->
-                <Transition
-                  enter-active-class="transition duration-150 ease-out"
-                  enter-from-class="opacity-0 scale-95"
-                  enter-to-class="opacity-100 scale-100"
-                  leave-active-class="transition duration-100 ease-in"
-                  leave-from-class="opacity-100 scale-100"
-                  leave-to-class="opacity-0 scale-95"
-                >
-                  <div
-                    v-if="accountMenuOpen"
-                    class="absolute right-0 mt-2 w-64 bg-white dark:bg-secondary-800 rounded-xl shadow-elevated border border-secondary-100 dark:border-secondary-700 py-2 z-50"
-                  >
-                    <!-- User Info -->
-                    <div class="px-4 py-3 border-b border-secondary-100 dark:border-secondary-700">
-                      <p class="font-medium text-secondary-900 dark:text-secondary-100">
-                        {{ authStore.user?.name }}
-                      </p>
-                      <p class="text-sm text-secondary-500 dark:text-secondary-400">
-                        {{ authStore.user?.email }}
-                      </p>
-                    </div>
-
-                    <!-- Menu Items -->
-                    <div class="py-1">
-                      <NuxtLink
-                        to="/settings"
-                        class="flex items-center gap-3 px-4 py-2.5 text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50 transition-colors"
-                      >
-                        <Cog6ToothIcon class="w-5 h-5" />
-                        <span>Settings</span>
-                      </NuxtLink>
-                    </div>
-
-                    <!-- Logout -->
-                    <div class="border-t border-secondary-100 dark:border-secondary-700 pt-1">
-                      <button
-                        class="flex items-center gap-3 w-full px-4 py-2.5 text-danger-600 hover:bg-danger-50 dark:hover:bg-danger-900/30 transition-colors"
-                        @click="authStore.logout"
-                      >
-                        <ArrowRightOnRectangleIcon class="w-5 h-5" />
-                        <span>Logout</span>
-                      </button>
-                    </div>
-                  </div>
-                </Transition>
-              </div>
-            </template>
-
-            <template v-else>
-              <UiThemeToggle size="md" />
-              <NuxtLink to="/auth/login">
-                <button
-                  class="flex items-center gap-2 px-4 py-2 text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50 rounded-lg transition-colors font-medium"
-                >
-                  Login
-                </button>
-              </NuxtLink>
-              <NuxtLink to="/auth/register">
-                <button
-                  class="flex items-center gap-2 px-5 py-2 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white rounded-lg transition-all shadow-card hover:shadow-card-hover font-medium"
-                >
-                  Get Started
-                </button>
-              </NuxtLink>
-            </template>
-          </div>
-
-          <!-- Mobile Menu Button -->
-          <div v-if="mounted" class="flex md:hidden items-center gap-2">
-            <template v-if="!authStore.isAuthenticated">
-              <UiThemeToggle size="sm" />
-              <NuxtLink to="/auth/login">
-                <button
-                  class="px-3 py-1.5 text-sm text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 font-medium"
-                >
-                  Login
-                </button>
-              </NuxtLink>
-              <NuxtLink to="/auth/register">
-                <button
-                  class="px-3 py-1.5 text-sm bg-gradient-to-r from-primary-500 to-primary-600 text-white rounded-lg font-medium"
-                >
-                  Sign Up
-                </button>
-              </NuxtLink>
-            </template>
-            <template v-else>
-              <UiNotificationBell />
-              <UiThemeToggle size="sm" />
-              <button
-                class="p-2 text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50 rounded-lg transition-colors"
-                @click="mobileMenuOpen = !mobileMenuOpen"
-              >
-                <Bars3Icon v-if="!mobileMenuOpen" class="w-6 h-6" />
-                <XMarkIcon v-else class="w-6 h-6" />
-              </button>
-            </template>
-          </div>
         </div>
-      </nav>
 
-      <!-- Mobile Menu -->
-      <Transition
-        enter-active-class="transition duration-200 ease-out"
-        enter-from-class="opacity-0 -translate-y-2"
-        enter-to-class="opacity-100 translate-y-0"
-        leave-active-class="transition duration-150 ease-in"
-        leave-from-class="opacity-100 translate-y-0"
-        leave-to-class="opacity-0 -translate-y-2"
-      >
-        <div
-          v-if="mobileMenuOpen && authStore.isAuthenticated"
-          class="md:hidden bg-white dark:bg-secondary-900 border-b border-secondary-200 dark:border-secondary-700 shadow-lg"
+        <!-- Center: Segmented Pill Navigation -->
+        <nav
+          aria-label="Primary"
+          class="inline-flex items-center gap-0.5 p-1 rounded-full bg-[var(--bg-surface)] border border-hairline"
         >
-          <div class="px-4 py-3 space-y-1">
-            <!-- User Info -->
-            <div
-              class="flex items-center gap-3 px-3 py-3 mb-2 bg-secondary-50 dark:bg-secondary-800 rounded-xl"
-            >
-              <UserCircleIcon class="w-10 h-10 text-secondary-400" />
-              <div>
-                <p class="font-medium text-secondary-900 dark:text-secondary-100">
-                  {{ authStore.user?.name }}
-                </p>
-                <p class="text-sm text-secondary-500 dark:text-secondary-400">
-                  {{ authStore.user?.email }}
-                </p>
-              </div>
-            </div>
+          <NuxtLink
+            v-for="item in navItems"
+            :key="item.to"
+            :to="item.to"
+            :class="[
+              'px-3.5 py-1.5 rounded-full text-[13px] transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60',
+              isNavActive(item.to)
+                ? 'bg-[var(--bg-pill)] text-[var(--text-primary)] font-medium'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+            ]"
+          >
+            {{ item.label }}
+          </NuxtLink>
+        </nav>
 
-            <!-- Navigation Links -->
-            <NuxtLink
-              to="/dashboard"
-              class="flex items-center gap-3 px-3 py-3 text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50 rounded-xl transition-colors"
-              active-class="!text-primary-700 dark:!text-primary-400 !bg-primary-100 dark:!bg-primary-900/50 font-medium"
-            >
-              <HomeIcon class="w-5 h-5" />
-              <span>Dashboard</span>
-            </NuxtLink>
-            <NuxtLink
-              to="/budget-periods"
-              class="flex items-center gap-3 px-3 py-3 text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50 rounded-xl transition-colors"
-              active-class="!text-primary-700 dark:!text-primary-400 !bg-primary-100 dark:!bg-primary-900/50 font-medium"
-            >
-              <CalendarDaysIcon class="w-5 h-5" />
-              <span>Budget Periods</span>
-            </NuxtLink>
-            <NuxtLink
-              to="/personal-budgets"
-              class="flex items-center gap-3 px-3 py-3 text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50 rounded-xl transition-colors"
-              active-class="!text-primary-700 dark:!text-primary-400 !bg-primary-100 dark:!bg-primary-900/50 font-medium"
-            >
-              <ClipboardDocumentListIcon class="w-5 h-5" />
-              <span>Personal Budgets</span>
-            </NuxtLink>
-            <NuxtLink
-              to="/financial-goals"
-              class="flex items-center gap-3 px-3 py-3 text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50 rounded-xl transition-colors"
-              active-class="!text-primary-700 dark:!text-primary-400 !bg-primary-100 dark:!bg-primary-900/50 font-medium"
-            >
-              <FlagIcon class="w-5 h-5" />
-              <span>Goals</span>
-            </NuxtLink>
-            <NuxtLink
-              to="/debts"
-              class="flex items-center gap-3 px-3 py-3 text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50 rounded-xl transition-colors"
-              active-class="!text-primary-700 dark:!text-primary-400 !bg-primary-100 dark:!bg-primary-900/50 font-medium"
-            >
-              <CurrencyDollarIcon class="w-5 h-5" />
-              <span>Debts</span>
-            </NuxtLink>
-            <NuxtLink
-              to="/vehicles"
-              class="flex items-center gap-3 px-3 py-3 text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50 rounded-xl transition-colors"
-              active-class="!text-primary-700 dark:!text-primary-400 !bg-primary-100 dark:!bg-primary-900/50 font-medium"
-            >
-              <TruckIcon class="w-5 h-5" />
-              <span>Vehicles</span>
-            </NuxtLink>
-            <NuxtLink
-              to="/settings"
-              class="flex items-center gap-3 px-3 py-3 text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/50 rounded-xl transition-colors"
-              active-class="!text-primary-700 dark:!text-primary-400 !bg-primary-100 dark:!bg-primary-900/50 font-medium"
-            >
-              <Cog6ToothIcon class="w-5 h-5" />
-              <span>Settings</span>
-            </NuxtLink>
+        <!-- Right: Month Switcher, + New, Avatar Menu -->
+        <div class="flex items-center justify-end gap-2.5">
+          <UiMonthSwitcher />
 
-            <div class="border-t border-secondary-100 dark:border-secondary-700 my-2" />
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-mint-500 hover:bg-mint-400 text-obsidian-950 font-semibold text-xs tracking-tight transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60"
+            @click="handleOpenNew"
+          >
+            <PlusIcon class="w-3.5 h-3.5 stroke-[2.5]" />
+            <span>New</span>
+          </button>
 
-            <!-- Logout Button -->
+          <!-- User Avatar Dropdown -->
+          <div class="relative account-menu-container">
             <button
-              class="flex items-center gap-3 w-full px-3 py-3 text-danger-600 hover:bg-danger-50 dark:hover:bg-danger-900/30 rounded-xl transition-colors"
-              @click="authStore.logout"
+              type="button"
+              aria-label="Account menu"
+              :aria-expanded="accountMenuOpen"
+              class="w-8 h-8 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-hairline hover:border-hairline-hover text-xs font-semibold text-[var(--text-primary)] inline-flex items-center justify-center transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60"
+              @click.stop="accountMenuOpen = !accountMenuOpen"
             >
-              <ArrowRightOnRectangleIcon class="w-5 h-5" />
-              <span>Logout</span>
+              {{ userInitials }}
             </button>
+
+            <Transition
+              enter-active-class="transition duration-150 ease-out"
+              enter-from-class="opacity-0 scale-95 -translate-y-1"
+              enter-to-class="opacity-100 scale-100 translate-y-0"
+              leave-active-class="transition duration-100 ease-in"
+              leave-from-class="opacity-100 scale-100 translate-y-0"
+              leave-to-class="opacity-0 scale-95 -translate-y-1"
+            >
+              <div
+                v-if="accountMenuOpen"
+                class="absolute right-0 mt-2 w-56 rounded-2xl bg-[var(--bg-surface)] border border-hairline shadow-elevated py-1.5 z-50"
+              >
+                <div class="px-3.5 py-2.5 border-b border-hairline">
+                  <p class="text-sm font-medium text-[var(--text-primary)] truncate">
+                    {{ displayName }}
+                  </p>
+                  <p
+                    v-if="authStore.user?.email"
+                    class="text-xs text-[var(--text-muted)] truncate mt-0.5"
+                  >
+                    {{ authStore.user.email }}
+                  </p>
+                </div>
+
+                <div class="p-1">
+                  <NuxtLink
+                    to="/settings"
+                    class="flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors duration-150"
+                    :class="
+                      isNavActive('/settings')
+                        ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium'
+                        : ''
+                    "
+                  >
+                    <Cog6ToothIcon class="w-4 h-4" />
+                    <span>Settings</span>
+                  </NuxtLink>
+                </div>
+
+                <div class="p-1 border-t border-hairline">
+                  <button
+                    type="button"
+                    class="flex items-center gap-2.5 w-full px-2.5 py-2 rounded-xl text-sm text-coral-600 dark:text-coral-400 hover:bg-coral-500/10 transition-colors duration-150"
+                    @click="authStore.logout"
+                  >
+                    <ArrowRightStartOnRectangleIcon class="w-4 h-4" />
+                    <span>Log out</span>
+                  </button>
+                </div>
+              </div>
+            </Transition>
           </div>
         </div>
-      </Transition>
+      </div>
+
+      <!-- Mobile Slim Top Bar (< md) -->
+      <div class="flex md:hidden items-center justify-between h-full px-4 gap-2">
+        <NuxtLink
+          to="/overview"
+          aria-label="Prospera Overview"
+          class="inline-flex items-center gap-2 flex-shrink-0"
+        >
+          <img src="/prospera-icon.png" alt="Prospera" class="w-7 h-7 rounded-lg" />
+        </NuxtLink>
+
+        <UiMonthSwitcher compact />
+
+        <NuxtLink
+          to="/settings"
+          aria-label="Settings"
+          class="w-8 h-8 rounded-full bg-[var(--bg-surface)] border border-hairline text-xs font-semibold text-[var(--text-primary)] inline-flex items-center justify-center flex-shrink-0 transition-colors duration-150"
+          :class="
+            isNavActive('/settings')
+              ? 'border-mint-500/50 text-mint-600 dark:text-mint-400'
+              : ''
+          "
+        >
+          {{ userInitials }}
+        </NuxtLink>
+      </div>
     </header>
 
-    <main class="flex-1">
+    <!-- Page Content -->
+    <main class="flex-1 pb-24 md:pb-10">
       <slot />
     </main>
 
-    <footer class="bg-white dark:bg-secondary-900 border-t border-secondary-200 dark:border-secondary-700">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-        <div class="flex flex-col sm:flex-row justify-between items-center gap-4">
-          <div class="flex items-center gap-2 text-secondary-500 dark:text-secondary-400">
-            <img
-              src="/prospera-icon.png"
-              alt="Prospera"
-              class="w-4 h-4 sm:w-5 sm:h-5"
-            />
-            <span class="text-xs sm:text-sm">Prospera</span>
-          </div>
-          <p class="text-xs sm:text-sm text-secondary-400 dark:text-secondary-500">
-            Build a healthier relationship with money.
-          </p>
-        </div>
-      </div>
-    </footer>
+    <!-- Mobile Fixed Bottom Tab Bar (< md) -->
+    <nav
+      aria-label="Mobile navigation"
+      class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--bg-surface)]/95 backdrop-blur-md border-t border-hairline pb-[env(safe-area-inset-bottom)]"
+    >
+      <div class="grid grid-cols-5 items-center h-16 px-2">
+        <NuxtLink
+          v-for="item in mobileLeftNav"
+          :key="item.to"
+          :to="item.to"
+          :class="[
+            'flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl transition-colors duration-150',
+            isNavActive(item.to)
+              ? 'text-mint-600 dark:text-mint-400'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+          ]"
+        >
+          <component :is="item.icon" class="w-5 h-5" />
+          <span class="text-[10.5px] font-medium leading-none">{{ item.label }}</span>
+        </NuxtLink>
 
-    <!-- Global overlays -->
+        <!-- Centered Elevated Mint "+" Trigger -->
+        <div class="flex items-center justify-center">
+          <button
+            type="button"
+            aria-label="Add new transaction"
+            class="-mt-5 w-12 h-12 rounded-full bg-mint-500 hover:bg-mint-400 active:scale-95 text-obsidian-950 shadow-elevated ring-4 ring-[var(--bg-canvas)] flex items-center justify-center transition-all duration-150 focus:outline-none focus-visible:ring-mint-500"
+            @click="handleOpenNew"
+          >
+            <PlusIcon class="w-6 h-6 stroke-[2.25]" />
+          </button>
+        </div>
+
+        <NuxtLink
+          v-for="item in mobileRightNav"
+          :key="item.to"
+          :to="item.to"
+          :class="[
+            'flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl transition-colors duration-150',
+            isNavActive(item.to)
+              ? 'text-mint-600 dark:text-mint-400'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+          ]"
+        >
+          <component :is="item.icon" class="w-5 h-5" />
+          <span class="text-[10.5px] font-medium leading-none">{{ item.label }}</span>
+        </NuxtLink>
+      </div>
+    </nav>
+
+    <!-- Global Overlays -->
+    <TransactionDrawer />
     <UiSessionExpiredModal />
-    <UiCommandPalette />
-    <UiShortcutsHelp />
   </div>
 </template>

@@ -3,33 +3,46 @@ import {
   ArrowRightIcon,
   EnvelopeIcon,
   LockClosedIcon,
-} from "@heroicons/vue/24/outline";
+} from '@heroicons/vue/24/outline';
+import type { LoginPayload } from '~/types';
 
 definePageMeta({
-  layout: "auth",
+  layout: 'auth',
+});
+
+useHead({
+  title: 'Sign in',
 });
 
 const authStore = useAuthStore();
 const router = useRouter();
 const route = useRoute();
+
 const redirectPath = computed(() => {
   const r = route.query.redirect as string | undefined;
-  return r && r.startsWith('/') ? r : '/dashboard';
+  return r && r.startsWith('/') && !r.startsWith('//') ? r : '/overview';
 });
 
 const form = reactive({
-  email: "",
-  password: "",
+  identifier: '',
+  password: '',
 });
 
 const loading = ref(false);
 const error = ref<string | string[] | null>(null);
 
 async function handleSubmit() {
+  const identifier = form.identifier.trim();
+  if (!identifier || !form.password) return;
+
   loading.value = true;
   error.value = null;
 
-  const result = await authStore.login(form);
+  const payload: LoginPayload = identifier.includes('@')
+    ? { email: identifier, password: form.password }
+    : { username: identifier, password: form.password };
+
+  const result = await authStore.login(payload);
 
   loading.value = false;
 
@@ -39,7 +52,11 @@ async function handleSubmit() {
   }
 
   if (result.requiresTwoFactor) {
-    router.push("/auth/two-factor");
+    const query =
+      redirectPath.value !== '/overview'
+        ? { redirect: redirectPath.value }
+        : undefined;
+    router.push({ path: '/auth/two-factor', query });
     return;
   }
 
@@ -49,91 +66,97 @@ async function handleSubmit() {
 
 <template>
   <div>
-    <div class="text-center mb-8">
-      <h2 class="text-2xl font-bold text-secondary-900 dark:text-secondary-100">Welcome back</h2>
-      <p class="text-secondary-500 dark:text-secondary-400 mt-2">
-        Sign in to continue tracking your finances
+    <div class="mb-6">
+      <p class="eyebrow mb-1.5">Welcome back</p>
+      <h1 class="text-xl font-semibold text-[var(--text-primary)] tracking-tight">
+        Sign in to your account
+      </h1>
+      <p class="text-sm text-[var(--text-secondary)] mt-1">
+        Enter your credentials to continue tracking your cashflow.
       </p>
     </div>
 
-    <UiBaseAlert v-if="error" type="error" :message="error" class="mb-6" />
+    <UiBaseAlert v-if="error" type="error" :message="error" class="mb-5" />
 
-    <form class="space-y-5" @submit.prevent="handleSubmit">
+    <form class="space-y-4" @submit.prevent="handleSubmit">
       <div>
-        <label class="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-2"
-          >Email address</label
+        <label
+          for="login-identifier"
+          class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
         >
+          Email or username
+        </label>
         <div class="relative">
-          <div
-            class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none"
-          >
-            <EnvelopeIcon class="w-5 h-5 text-secondary-400" />
+          <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+            <EnvelopeIcon class="w-4 h-4 text-[var(--text-muted)]" />
           </div>
           <input
-            v-model="form.email"
+            id="login-identifier"
+            v-model="form.identifier"
             type="text"
+            autocomplete="username"
             placeholder="you@example.com"
             required
-            class="w-full pl-11 pr-4 py-3 border border-secondary-200 dark:border-secondary-600 rounded-xl bg-white dark:bg-secondary-700 text-secondary-900 dark:text-secondary-100 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all"
+            class="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
           />
         </div>
       </div>
 
       <div>
-        <label class="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-2"
-          >Password</label
-        >
-        <div class="relative">
-          <div
-            class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none"
+        <div class="flex items-center justify-between mb-1.5">
+          <label
+            for="login-password"
+            class="block text-xs font-medium text-[var(--text-secondary)]"
           >
-            <LockClosedIcon class="w-5 h-5 text-secondary-400" />
+            Password
+          </label>
+          <NuxtLink
+            to="/auth/forgot-password"
+            class="text-xs font-medium text-mint-600 dark:text-mint-400 hover:underline"
+          >
+            Forgot password?
+          </NuxtLink>
+        </div>
+        <div class="relative">
+          <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+            <LockClosedIcon class="w-4 h-4 text-[var(--text-muted)]" />
           </div>
           <input
+            id="login-password"
             v-model="form.password"
             type="password"
+            autocomplete="current-password"
             placeholder="Enter your password"
             required
-            class="w-full pl-11 pr-4 py-3 border border-secondary-200 dark:border-secondary-600 rounded-xl bg-white dark:bg-secondary-700 text-secondary-900 dark:text-secondary-100 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all"
+            class="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
           />
         </div>
-      </div>
-
-      <div class="flex justify-end">
-        <NuxtLink
-          to="/auth/forgot-password"
-          class="text-sm text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 font-medium"
-        >
-          Forgot password?
-        </NuxtLink>
       </div>
 
       <button
         type="submit"
-        class="w-full flex items-center justify-center gap-2 px-6 py-3.5 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white rounded-xl transition-all shadow-card hover:shadow-card-hover font-semibold text-lg disabled:opacity-50 group"
+        class="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-mint-500 hover:bg-mint-400 text-obsidian-950 font-semibold text-sm transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60 disabled:opacity-50 group"
         :disabled="loading"
       >
         <span
           v-if="loading"
-          class="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"
-        ></span>
+          class="w-4 h-4 border-2 border-obsidian-950/30 border-t-obsidian-950 rounded-full animate-spin"
+        />
         <template v-else>
-          Sign in
-          <ArrowRightIcon
-            class="w-5 h-5 group-hover:translate-x-1 transition-transform"
-          />
+          <span>Sign in</span>
+          <ArrowRightIcon class="w-4 h-4 transition-transform duration-150 group-hover:translate-x-0.5" />
         </template>
       </button>
     </form>
 
-    <div class="mt-8 pt-6 border-t border-secondary-100 dark:border-secondary-700">
-      <p class="text-center text-sm text-secondary-500 dark:text-secondary-400">
+    <div class="mt-6 pt-5 border-t border-hairline text-center">
+      <p class="text-xs text-[var(--text-secondary)]">
         Don't have an account?
         <NuxtLink
           to="/auth/register"
-          class="text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 font-semibold ml-1"
+          class="font-semibold text-mint-600 dark:text-mint-400 hover:underline ml-1"
         >
-          Create one for free
+          Create one
         </NuxtLink>
       </p>
     </div>

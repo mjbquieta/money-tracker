@@ -1,20 +1,29 @@
 <script setup lang="ts">
-import { ShieldCheckIcon } from '@heroicons/vue/24/outline';
+import { ArrowLeftIcon, ShieldCheckIcon } from '@heroicons/vue/24/outline';
 import type { User } from '~/types';
 
 definePageMeta({
   layout: 'auth',
 });
 
+useHead({
+  title: 'Two-Factor Verification',
+});
+
 const api = useApi();
 const authStore = useAuthStore();
-const { setAccessToken } = useAuthInterceptor();
 const router = useRouter();
+const route = useRoute();
+
+const redirectPath = computed(() => {
+  const r = route.query.redirect as string | undefined;
+  return r && r.startsWith('/') && !r.startsWith('//') ? r : '/overview';
+});
 
 const code = ref('');
 const useBackupCode = ref(false);
 const loading = ref(false);
-const error = ref<string | null>(null);
+const error = ref<string | string[] | null>(null);
 
 async function handleSubmit() {
   if (!code.value.trim()) return;
@@ -33,20 +42,13 @@ async function handleSubmit() {
   loading.value = false;
 
   if (apiError) {
-    error.value =
-      typeof apiError.message === 'string'
-        ? apiError.message
-        : apiError.message[0];
+    error.value = apiError.message;
     return;
   }
 
   if (data) {
-    setAccessToken(data.accessToken);
-    authStore.user = data.user;
-    if (import.meta.client) {
-      localStorage.setItem('user', JSON.stringify(data.user));
-    }
-    router.push('/dashboard');
+    authStore.setAuth(data.user, data.accessToken);
+    router.push(redirectPath.value);
   }
 }
 
@@ -59,60 +61,66 @@ function toggleBackupCode() {
 
 <template>
   <div>
-    <div class="text-center mb-8">
+    <div class="text-center mb-6">
       <div
-        class="w-16 h-16 bg-primary-50 dark:bg-primary-900/50 rounded-2xl flex items-center justify-center mx-auto mb-4"
+        class="w-12 h-12 mx-auto mb-4 rounded-2xl bg-mint-500/15 border border-mint-500/25 flex items-center justify-center"
       >
-        <ShieldCheckIcon class="w-8 h-8 text-primary-600 dark:text-primary-400" />
+        <ShieldCheckIcon class="w-6 h-6 text-mint-600 dark:text-mint-400" />
       </div>
-      <h2 class="text-2xl font-bold text-secondary-900 dark:text-secondary-100">
-        Two-Factor Authentication
-      </h2>
-      <p class="text-secondary-500 dark:text-secondary-400 mt-2">
+      <p class="eyebrow mb-1">Security check</p>
+      <h1 class="text-xl font-semibold text-[var(--text-primary)] tracking-tight">
+        Two-factor authentication
+      </h1>
+      <p class="text-sm text-[var(--text-secondary)] mt-1">
         {{
           useBackupCode
-            ? 'Enter one of your backup codes'
-            : 'Enter the 6-digit code from your authenticator app'
+            ? 'Enter one of your 8-character recovery codes.'
+            : 'Enter the 6-digit code from your authenticator app.'
         }}
       </p>
     </div>
 
-    <UiBaseAlert v-if="error" type="error" :message="error" class="mb-6" />
+    <UiBaseAlert v-if="error" type="error" :message="error" class="mb-5" />
 
-    <form class="space-y-5" @submit.prevent="handleSubmit">
+    <form class="space-y-4" @submit.prevent="handleSubmit">
       <div>
         <label
-          class="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-2"
+          for="two-factor-code"
+          class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
         >
-          {{ useBackupCode ? 'Backup Code' : 'Verification Code' }}
+          {{ useBackupCode ? 'Backup code' : 'Verification code' }}
         </label>
         <input
+          id="two-factor-code"
           v-model="code"
-          :type="'text'"
-          :placeholder="useBackupCode ? 'Enter 8-character backup code' : 'Enter 6-digit code'"
+          type="text"
+          :inputmode="useBackupCode ? 'text' : 'numeric'"
+          :placeholder="useBackupCode ? 'XXXXXXXX' : '000000'"
           :maxlength="useBackupCode ? 8 : 6"
           required
+          autofocus
           autocomplete="one-time-code"
-          class="w-full px-4 py-3 border border-secondary-200 dark:border-secondary-600 rounded-xl bg-white dark:bg-secondary-700 text-secondary-900 dark:text-secondary-100 text-center text-2xl tracking-widest font-mono placeholder:text-sm placeholder:tracking-normal placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all"
+          class="w-full px-4 py-3 rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] text-center text-2xl font-mono tracking-[0.35em] tabular-nums placeholder:text-[var(--text-muted)]/40 focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
         />
       </div>
 
       <button
         type="submit"
-        class="w-full flex items-center justify-center gap-2 px-6 py-3.5 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white rounded-xl transition-all shadow-card hover:shadow-card-hover font-semibold text-lg disabled:opacity-50"
+        class="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-mint-500 hover:bg-mint-400 text-obsidian-950 font-semibold text-sm transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60 disabled:opacity-50"
         :disabled="loading || !code.trim()"
       >
         <span
           v-if="loading"
-          class="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"
-        ></span>
-        <template v-else>Verify</template>
+          class="w-4 h-4 border-2 border-obsidian-950/30 border-t-obsidian-950 rounded-full animate-spin"
+        />
+        <span v-else>Verify and continue</span>
       </button>
     </form>
 
-    <div class="mt-6 text-center">
+    <div class="mt-5 text-center">
       <button
-        class="text-sm text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 font-medium"
+        type="button"
+        class="text-xs font-medium text-mint-600 dark:text-mint-400 hover:underline"
         @click="toggleBackupCode"
       >
         {{
@@ -123,12 +131,13 @@ function toggleBackupCode() {
       </button>
     </div>
 
-    <div class="mt-4 text-center">
+    <div class="mt-5 pt-5 border-t border-hairline text-center">
       <NuxtLink
         to="/auth/login"
-        class="text-sm text-secondary-500 dark:text-secondary-400 hover:text-secondary-700 dark:hover:text-secondary-300"
+        class="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150"
       >
-        Back to login
+        <ArrowLeftIcon class="w-3.5 h-3.5" />
+        <span>Back to sign in</span>
       </NuxtLink>
     </div>
   </div>
