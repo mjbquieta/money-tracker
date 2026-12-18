@@ -41,34 +41,29 @@ export type MockPrismaService = {
 };
 
 export function createMockPrismaService(): MockPrismaService {
-  return {
+  const mock = {
     user: createMockModel(),
     settings: createMockModel(),
-    budgetPeriod: createMockModel(),
-    income: createMockModel(),
-    expense: createMockModel(),
-    expenseGroup: createMockModel(),
     category: createMockModel(),
-    personalBudget: createMockModel(),
-    personalBudgetItem: createMockModel(),
-    expenseTemplate: createMockModel(),
-    recurringExpense: createMockModel(),
+    transaction: createMockModel(),
+    recurringRule: createMockModel(),
     refreshToken: createMockModel(),
-    tag: createMockModel(),
-    expenseTag: createMockModel(),
-    financialGoal: createMockModel(),
-    goalContribution: createMockModel(),
-    debt: createMockModel(),
-    debtPayment: createMockModel(),
-    notification: createMockModel(),
     twoFactorBackupCode: createMockModel(),
-    $transaction: jest.fn((fn) => {
-      if (typeof fn === 'function') {
-        return fn(createMockPrismaService());
-      }
-      return Promise.all(fn);
-    }),
+    $transaction: jest.fn(),
     $connect: jest.fn(),
     $disconnect: jest.fn(),
   } as unknown as MockPrismaService;
+
+  mock.$transaction.mockImplementation(
+    (
+      fn: ((tx: MockPrismaService) => Promise<unknown>) | Promise<unknown>[],
+    ) => {
+      if (typeof fn === 'function') {
+        return fn(mock);
+      }
+      return Promise.all(fn);
+    },
+  );
+
+  return mock;
 }
