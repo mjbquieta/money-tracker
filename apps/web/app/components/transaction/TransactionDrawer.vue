@@ -689,7 +689,7 @@ onUnmounted(() => {
                     id="tx-drawer-name"
                     v-model="form.name"
                     type="text"
-                    maxlength="120"
+                    maxlength="100"
                     required
                     :placeholder="
                       form.type === 'INCOME'

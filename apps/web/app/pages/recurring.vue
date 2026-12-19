@@ -108,7 +108,12 @@ function openEditDrawer(rule: RecurringRule) {
 
 function closeDrawer() {
   drawerOpen.value = false;
-  editingRule.value = null;
+}
+
+function handleDrawerAfterLeave() {
+  if (!drawerOpen.value) {
+    editingRule.value = null;
+  }
 }
 
 async function toggleRuleActive(rule: RecurringRule) {
@@ -486,6 +491,7 @@ onMounted(() => {
       :open="drawerOpen"
       :rule="editingRule"
       @close="closeDrawer"
+      @after-leave="handleDrawerAfterLeave"
     />
   </div>
 </template>

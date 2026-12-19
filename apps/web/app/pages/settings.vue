@@ -1289,7 +1289,7 @@ onUnmounted(() => {
                       ? 'bg-coral-500/15 text-coral-600 dark:text-coral-400 border border-coral-500/30'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent',
                   ]"
-                  @click="categoryForm.type = 'EXPENSE'"
+                  @click="categoryForm.type = 'EXPENSE'; categoryModalError = null"
                 >
                   Expense
                 </button>
@@ -1303,7 +1303,7 @@ onUnmounted(() => {
                       ? 'bg-mint-500/15 text-mint-600 dark:text-mint-400 border border-mint-500/30'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent',
                   ]"
-                  @click="categoryForm.type = 'INCOME'; categoryForm.monthlyLimit = ''"
+                  @click="categoryForm.type = 'INCOME'; categoryForm.monthlyLimit = ''; categoryModalError = null"
                 >
                   Income
                 </button>

@@ -187,6 +187,7 @@ onUnmounted(() => {
                         ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium'
                         : ''
                     "
+                    @click="accountMenuOpen = false"
                   >
                     <Cog6ToothIcon class="w-4 h-4" />
                     <span>Settings</span>

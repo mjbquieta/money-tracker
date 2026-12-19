@@ -32,7 +32,10 @@ const authStore = useAuthStore();
 const initialFetchPending = ref(true);
 
 const currency = computed(() => authStore.currency || 'USD');
-const summary = computed(() => transactionStore.summary);
+const summary = computed(() => {
+  const s = transactionStore.summary;
+  return s && s.month === monthStore.currentMonth ? s : null;
+});
 
 const showSkeleton = computed(
   () => (initialFetchPending.value || transactionStore.summaryLoading) && !summary.value,
@@ -156,8 +159,10 @@ function formatSignedAmount(tx: Transaction): string {
 }
 
 async function loadSummary(month: string) {
-  await transactionStore.fetchSummary(month);
-  initialFetchPending.value = false;
+  const result = await transactionStore.fetchSummary(month);
+  if (!result.stale) {
+    initialFetchPending.value = false;
+  }
 }
 
 onMounted(() => {
@@ -177,7 +182,7 @@ watch(
     <!-- Error Alert -->
     <div v-if="errorMessage && !transactionStore.summaryLoading" class="space-y-3">
       <UiBaseAlert type="error" :message="errorMessage" />
-      <div v-if="!summary" class="flex justify-end">
+      <div class="flex justify-end">
         <button
           type="button"
           class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-[var(--bg-surface)] border border-hairline hover:border-hairline-hover text-[var(--text-primary)] transition-colors duration-150"

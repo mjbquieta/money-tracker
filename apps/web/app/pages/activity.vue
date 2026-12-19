@@ -249,6 +249,7 @@ async function loadTransactions() {
   if (customRangeInvalid.value) return;
 
   const seq = ++fetchSequence;
+  loadingMore.value = false;
   await transactionStore.fetchTransactions(
     {
       ...baseQuery.value,
@@ -264,10 +265,16 @@ async function loadTransactions() {
 }
 
 async function handleLoadMore() {
-  if (loadingMore.value || !pagination.value.hasMore || customRangeInvalid.value) {
+  if (
+    loadingMore.value ||
+    transactionStore.loading ||
+    !pagination.value.hasMore ||
+    customRangeInvalid.value
+  ) {
     return;
   }
 
+  const seq = ++fetchSequence;
   loadingMore.value = true;
   await transactionStore.fetchTransactions(
     {
@@ -277,7 +284,9 @@ async function handleLoadMore() {
     },
     true,
   );
-  loadingMore.value = false;
+  if (seq === fetchSequence) {
+    loadingMore.value = false;
+  }
 }
 
 async function handleExportCsv() {
@@ -544,14 +553,14 @@ onUnmounted(() => {
               v-model="customStartDate"
               type="date"
               aria-label="Start date"
-              class="h-9 px-3 rounded-xl bg-[var(--bg-canvas)] border border-hairline focus:border-hairline-hover text-xs tabular-nums text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60"
+              class="h-9 px-3 rounded-xl bg-[var(--bg-canvas)] border border-hairline focus:border-hairline-hover text-xs tabular-nums text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60 dark:[color-scheme:dark]"
             />
             <span class="text-xs text-[var(--text-muted)]">to</span>
             <input
               v-model="customEndDate"
               type="date"
               aria-label="End date"
-              class="h-9 px-3 rounded-xl bg-[var(--bg-canvas)] border border-hairline focus:border-hairline-hover text-xs tabular-nums text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60"
+              class="h-9 px-3 rounded-xl bg-[var(--bg-canvas)] border border-hairline focus:border-hairline-hover text-xs tabular-nums text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60 dark:[color-scheme:dark]"
             />
           </div>
         </div>

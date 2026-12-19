@@ -44,7 +44,11 @@ export const useTransactionStore = defineStore('transaction', () => {
   const lastSummaryMonth = ref<string | null>(null);
   const lastQuery = ref<TransactionQuery | null>(null);
 
+  let summaryRequestId = 0;
+  let listRequestId = 0;
+
   async function fetchSummary(month?: string) {
+    const requestId = ++summaryRequestId;
     summaryLoading.value = true;
     error.value = null;
 
@@ -53,11 +57,15 @@ export const useTransactionStore = defineStore('transaction', () => {
       `/api/v1/transactions/summary${query}`,
     );
 
+    if (requestId !== summaryRequestId) {
+      return { data: null, error: null, stale: true };
+    }
+
     summaryLoading.value = false;
 
     if (apiError) {
       error.value = apiError;
-      return { data: null, error: apiError };
+      return { data: null, error: apiError, stale: false };
     }
 
     if (data) {
@@ -65,10 +73,11 @@ export const useTransactionStore = defineStore('transaction', () => {
       lastSummaryMonth.value = month ?? data.month;
     }
 
-    return { data, error: null };
+    return { data, error: null, stale: false };
   }
 
   async function fetchTransactions(query: TransactionQuery = {}, append = false) {
+    const requestId = ++listRequestId;
     loading.value = true;
     error.value = null;
 
@@ -87,11 +96,15 @@ export const useTransactionStore = defineStore('transaction', () => {
       `/api/v1/transactions${qs}`,
     );
 
+    if (requestId !== listRequestId) {
+      return { data: null, error: null, stale: true };
+    }
+
     loading.value = false;
 
     if (apiError) {
       error.value = apiError;
-      return { data: null, error: apiError };
+      return { data: null, error: apiError, stale: false };
     }
 
     if (data) {
@@ -107,7 +120,7 @@ export const useTransactionStore = defineStore('transaction', () => {
       pagination.value = data.pagination;
     }
 
-    return { data, error: null };
+    return { data, error: null, stale: false };
   }
 
   async function refreshActive() {

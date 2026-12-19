@@ -151,13 +151,21 @@ async function regenerateBackupCodes() {
 
 async function copyBackupCodes() {
   const text = backupCodes.value.join('\n');
-  if (import.meta.client && navigator.clipboard) {
-    await navigator.clipboard.writeText(text);
+  if (!import.meta.client || !navigator.clipboard) {
+    error.value = 'Clipboard access is unavailable. Please select and copy the codes manually.';
+    return;
   }
-  copiedCodes.value = true;
-  setTimeout(() => {
-    copiedCodes.value = false;
-  }, 2000);
+
+  try {
+    await navigator.clipboard.writeText(text);
+    error.value = null;
+    copiedCodes.value = true;
+    setTimeout(() => {
+      copiedCodes.value = false;
+    }, 2000);
+  } catch {
+    error.value = 'Unable to copy to clipboard. Please select and copy the codes manually.';
+  }
 }
 
 function finishSetup() {

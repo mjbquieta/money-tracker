@@ -25,6 +25,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   (e: 'close'): void;
+  (e: 'after-leave'): void;
   (e: 'saved', rule: RecurringRule): void;
   (e: 'deleted', id: string): void;
 }>();
@@ -347,6 +348,7 @@ onUnmounted(() => {
       leave-active-class="transition duration-150 ease-in"
       leave-from-class="opacity-100"
       leave-to-class="opacity-0"
+      @after-leave="emit('after-leave')"
     >
       <div
         v-if="open"

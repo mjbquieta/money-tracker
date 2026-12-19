@@ -53,12 +53,16 @@ export function useApi() {
     '/api/v1/users/register',
   ];
 
+  function isPublicEndpoint(endpoint: string): boolean {
+    return publicEndpoints.some((p) => endpoint.startsWith(p));
+  }
+
   async function ensureAuthToken(endpoint: string): Promise<{
     token: string | null;
     unauthorized: boolean;
   }> {
     let token = getAccessToken();
-    const isPublic = publicEndpoints.some((p) => endpoint.startsWith(p));
+    const isPublic = isPublicEndpoint(endpoint);
 
     if (!isPublic && (!token || isTokenExpired())) {
       const refreshed = await refreshAccessToken();
@@ -106,8 +110,10 @@ export function useApi() {
         credentials: 'include',
       });
 
-      // On 401, attempt token refresh and retry once
-      if (response.status === 401) {
+      const isPublic = isPublicEndpoint(endpoint);
+
+      // On 401 for protected endpoints, attempt token refresh and retry once
+      if (response.status === 401 && !isPublic) {
         const newToken = await refreshAccessToken();
 
         if (newToken) {

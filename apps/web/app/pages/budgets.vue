@@ -55,7 +55,10 @@ const currencySymbol = computed(() => {
   }
 });
 
-const summary = computed(() => transactionStore.summary);
+const summary = computed(() => {
+  const s = transactionStore.summary;
+  return s && s.month === monthStore.currentMonth ? s : null;
+});
 
 const showSkeleton = computed(
   () => (initialFetchPending.value || transactionStore.summaryLoading) && !summary.value,
@@ -308,8 +311,10 @@ async function saveNewLimit(categoryId: string) {
 
 async function loadSummary(month: string) {
   actionError.value = null;
-  await transactionStore.fetchSummary(month);
-  initialFetchPending.value = false;
+  const result = await transactionStore.fetchSummary(month);
+  if (!result.stale) {
+    initialFetchPending.value = false;
+  }
 }
 
 onMounted(() => {
@@ -345,7 +350,7 @@ watch(
     <!-- Error Alerts -->
     <div v-if="loadError && !transactionStore.summaryLoading" class="space-y-3">
       <UiBaseAlert type="error" :message="loadError" />
-      <div v-if="!summary" class="flex justify-end">
+      <div class="flex justify-end">
         <button
           type="button"
           class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-[var(--bg-surface)] border border-hairline hover:border-hairline-hover text-[var(--text-primary)] transition-colors duration-150"
@@ -594,7 +599,7 @@ watch(
                     inputmode="decimal"
                     autocomplete="off"
                     placeholder="500"
-                    class="w-full pl-7 pr-3 py-1.5 text-sm tabular-nums rounded-lg bg-[var(--bg-surface)] border border-hairline text-[var(--text-primary)] focus:outline-none focus:border-mint-500/60"
+                    class="w-full pl-9 pr-3 py-1.5 text-sm tabular-nums rounded-lg bg-[var(--bg-surface)] border border-hairline text-[var(--text-primary)] focus:outline-none focus:border-mint-500/60"
                     @input="handleEditInput"
                     @keydown.escape.prevent="cancelEditing"
                   />
@@ -745,7 +750,7 @@ watch(
               class="flex items-center gap-2 ml-auto"
               @submit.prevent="saveNewLimit(cat.categoryId)"
             >
-              <div class="relative w-32 sm:w-36">
+              <div class="relative w-36 sm:w-40">
                 <span
                   class="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-medium text-[var(--text-muted)] select-none"
                 >
@@ -759,7 +764,7 @@ watch(
                   autocomplete="off"
                   placeholder="Limit"
                   aria-label="Monthly budget limit"
-                  class="w-full pl-6 pr-2.5 py-1.5 text-sm tabular-nums rounded-lg bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] focus:outline-none focus:border-mint-500/60"
+                  class="w-full pl-9 pr-2.5 py-1.5 text-sm tabular-nums rounded-lg bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] focus:outline-none focus:border-mint-500/60"
                   @input="handleSetInput"
                   @keydown.escape.prevent="cancelSettingLimit"
                 />
