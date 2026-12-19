@@ -582,5 +582,52 @@ describe('CategoryService', () => {
       expect(dto.monthlyLimit).toBeNull();
       expect(await validate(dto)).toHaveLength(0);
     });
+
+    it('enforces max 2 decimal places and Decimal(12, 2) ceiling on monthlyLimit', async () => {
+      const validCreate = plainToInstance(CreateCategoryDto, {
+        name: 'Housing',
+        type: 'EXPENSE',
+        color: '#34D399',
+        icon: 'home',
+        monthlyLimit: 9999999999.99,
+      });
+      expect(await validate(validCreate)).toHaveLength(0);
+
+      const tooManyDecimalsCreate = plainToInstance(CreateCategoryDto, {
+        name: 'Coffee',
+        type: 'EXPENSE',
+        color: '#F59E0B',
+        icon: 'utensils',
+        monthlyLimit: 125.123,
+      });
+      expect(
+        (await validate(tooManyDecimalsCreate)).map((e) => e.property),
+      ).toContain('monthlyLimit');
+
+      const overflowCreate = plainToInstance(CreateCategoryDto, {
+        name: 'Housing',
+        type: 'EXPENSE',
+        color: '#34D399',
+        icon: 'home',
+        monthlyLimit: 10000000000,
+      });
+      expect(
+        (await validate(overflowCreate)).map((e) => e.property),
+      ).toContain('monthlyLimit');
+
+      const tooManyDecimalsUpdate = plainToInstance(UpdateCategoryDto, {
+        monthlyLimit: 49.999,
+      });
+      expect(
+        (await validate(tooManyDecimalsUpdate)).map((e) => e.property),
+      ).toContain('monthlyLimit');
+
+      const overflowUpdate = plainToInstance(UpdateCategoryDto, {
+        monthlyLimit: 10000000000,
+      });
+      expect(
+        (await validate(overflowUpdate)).map((e) => e.property),
+      ).toContain('monthlyLimit');
+    });
   });
 });

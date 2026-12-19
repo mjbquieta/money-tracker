@@ -9,11 +9,13 @@ import {
   IsPositive,
   IsString,
   Matches,
+  Max,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
 
 const HEX_COLOR_REGEX = /^#[0-9A-Fa-f]{6}$/;
+export const MAX_MONTHLY_LIMIT = 9999999999.99;
 
 function trimString({ value }: { value: unknown }): unknown {
   return typeof value === 'string' ? value.trim() : value;
@@ -64,8 +66,9 @@ export class CreateCategoryDto {
   @IsOptional()
   @Transform(parseOptionalNumber)
   @ValidateIf((_, value) => value !== null && value !== undefined)
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 })
   @IsPositive()
+  @Max(MAX_MONTHLY_LIMIT)
   monthlyLimit?: number | null;
 }
 
@@ -99,7 +102,8 @@ export class UpdateCategoryDto {
   @IsOptional()
   @Transform(parseOptionalNumber)
   @ValidateIf((_, value) => value !== null && value !== undefined)
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 })
   @IsPositive()
+  @Max(MAX_MONTHLY_LIMIT)
   monthlyLimit?: number | null;
 }

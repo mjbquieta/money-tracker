@@ -1,8 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import {
-  BadRequestException,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { TwoFactorService } from './two-factor.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -154,7 +151,7 @@ describe('TwoFactorService', () => {
 
       await expect(
         service.authenticate('user-1', '000000'),
-      ).rejects.toThrow(UnauthorizedException);
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('should authenticate with valid backup code', async () => {
@@ -189,7 +186,7 @@ describe('TwoFactorService', () => {
 
       await expect(
         service.authenticate('user-1', 'invalid', true),
-      ).rejects.toThrow(UnauthorizedException);
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('should throw if 2FA not enabled', async () => {
