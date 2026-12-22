@@ -14,7 +14,10 @@ const sessionExpired = ref(false);
 
 function decodeJwtExpiry(token: string): number | null {
   try {
-    const payload = JSON.parse(atob(token.split('.')[1]));
+    const parts = token.split('.');
+    const payloadPart = parts[1];
+    if (!payloadPart) return null;
+    const payload = JSON.parse(atob(payloadPart));
     return payload.exp ? payload.exp * 1000 : null; // Convert to ms
   } catch {
     return null;

@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import {
   ArrowLeftIcon,
-  LockClosedIcon,
   CheckCircleIcon,
-} from "@heroicons/vue/24/outline";
+  LockClosedIcon,
+} from '@heroicons/vue/24/outline';
 
 definePageMeta({
-  layout: "auth",
+  layout: 'auth',
+});
+
+useHead({
+  title: 'Reset password',
 });
 
 const { post } = useApi();
@@ -16,8 +20,8 @@ const router = useRouter();
 const token = computed(() => route.query.token as string);
 
 const form = reactive({
-  newPassword: "",
-  confirmPassword: "",
+  newPassword: '',
+  confirmPassword: '',
 });
 
 const loading = ref(false);
@@ -26,19 +30,19 @@ const success = ref(false);
 
 async function handleSubmit() {
   if (form.newPassword !== form.confirmPassword) {
-    error.value = "Passwords do not match";
+    error.value = 'Passwords do not match.';
     return;
   }
 
   if (form.newPassword.length < 8) {
-    error.value = "Password must be at least 8 characters";
+    error.value = 'Password must be at least 8 characters.';
     return;
   }
 
   loading.value = true;
   error.value = null;
 
-  const { error: apiError } = await post("/api/v1/auth/reset-password", {
+  const { error: apiError } = await post('/api/v1/auth/reset-password', {
     token: token.value,
     newPassword: form.newPassword,
   });
@@ -53,46 +57,31 @@ async function handleSubmit() {
   success.value = true;
 }
 
-// Redirect if no token
 onMounted(() => {
   if (!token.value) {
-    router.replace("/auth/forgot-password");
+    router.replace('/auth/forgot-password');
   }
 });
 </script>
 
 <template>
   <div>
-    <div class="text-center mb-8">
-      <h2
-        class="text-2xl font-bold text-secondary-900 dark:text-secondary-100"
-      >
-        Set new password
-      </h2>
-      <p class="text-secondary-500 dark:text-secondary-400 mt-2">
-        Enter your new password below
-      </p>
-    </div>
-
     <!-- Success state -->
-    <div v-if="success" class="text-center">
+    <div v-if="success" class="text-center py-2">
       <div
-        class="w-16 h-16 mx-auto mb-4 rounded-full bg-primary-50 dark:bg-primary-900/30 flex items-center justify-center"
+        class="w-12 h-12 mx-auto mb-4 rounded-2xl bg-mint-500/15 border border-mint-500/25 flex items-center justify-center"
       >
-        <CheckCircleIcon class="w-8 h-8 text-primary-500" />
+        <CheckCircleIcon class="w-6 h-6 text-mint-600 dark:text-mint-400" />
       </div>
-      <h3
-        class="text-lg font-semibold text-secondary-900 dark:text-secondary-100 mb-2"
-      >
-        Password reset successful
-      </h3>
-      <p class="text-secondary-500 dark:text-secondary-400 text-sm mb-6">
-        Your password has been updated. You can now sign in with your new
-        password.
+      <h1 class="text-xl font-semibold text-[var(--text-primary)] tracking-tight">
+        Password updated
+      </h1>
+      <p class="text-sm text-[var(--text-secondary)] mt-2 mb-6 leading-relaxed">
+        Your password has been reset. You can now sign in with your new credentials.
       </p>
       <NuxtLink
         to="/auth/login"
-        class="inline-flex items-center justify-center gap-2 w-full px-6 py-3.5 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white rounded-xl transition-all shadow-card hover:shadow-card-hover font-semibold text-lg"
+        class="w-full inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-mint-500 hover:bg-mint-400 text-obsidian-950 font-semibold text-sm transition-colors duration-150"
       >
         Sign in
       </NuxtLink>
@@ -100,80 +89,88 @@ onMounted(() => {
 
     <!-- Form state -->
     <template v-else>
-      <UiBaseAlert v-if="error" type="error" :message="error" class="mb-6" />
+      <div class="mb-6">
+        <p class="eyebrow mb-1.5">Account recovery</p>
+        <h1 class="text-xl font-semibold text-[var(--text-primary)] tracking-tight">
+          Set a new password
+        </h1>
+        <p class="text-sm text-[var(--text-secondary)] mt-1">
+          Choose a strong password of at least 8 characters.
+        </p>
+      </div>
 
-      <form class="space-y-5" @submit.prevent="handleSubmit">
+      <UiBaseAlert v-if="error" type="error" :message="error" class="mb-5" />
+
+      <form class="space-y-4" @submit.prevent="handleSubmit">
         <div>
           <label
-            class="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-2"
-            >New password</label
+            for="reset-password"
+            class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
           >
+            New password
+          </label>
           <div class="relative">
-            <div
-              class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none"
-            >
-              <LockClosedIcon class="w-5 h-5 text-secondary-400" />
+            <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+              <LockClosedIcon class="w-4 h-4 text-[var(--text-muted)]" />
             </div>
             <input
+              id="reset-password"
               v-model="form.newPassword"
               type="password"
+              autocomplete="new-password"
               placeholder="At least 8 characters"
               required
               minlength="8"
-              class="w-full pl-11 pr-4 py-3 border border-secondary-200 dark:border-secondary-600 rounded-xl bg-white dark:bg-secondary-700 text-secondary-900 dark:text-secondary-100 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all"
+              class="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
             />
           </div>
         </div>
 
         <div>
           <label
-            class="block text-sm font-medium text-secondary-700 dark:text-secondary-300 mb-2"
-            >Confirm new password</label
+            for="reset-confirm-password"
+            class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
           >
+            Confirm new password
+          </label>
           <div class="relative">
-            <div
-              class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none"
-            >
-              <LockClosedIcon class="w-5 h-5 text-secondary-400" />
+            <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+              <LockClosedIcon class="w-4 h-4 text-[var(--text-muted)]" />
             </div>
             <input
+              id="reset-confirm-password"
               v-model="form.confirmPassword"
               type="password"
+              autocomplete="new-password"
               placeholder="Confirm your password"
               required
               minlength="8"
-              class="w-full pl-11 pr-4 py-3 border border-secondary-200 dark:border-secondary-600 rounded-xl bg-white dark:bg-secondary-700 text-secondary-900 dark:text-secondary-100 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent transition-all"
+              class="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
             />
           </div>
         </div>
 
         <button
           type="submit"
-          class="w-full flex items-center justify-center gap-2 px-6 py-3.5 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white rounded-xl transition-all shadow-card hover:shadow-card-hover font-semibold text-lg disabled:opacity-50"
+          class="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-mint-500 hover:bg-mint-400 text-obsidian-950 font-semibold text-sm transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60 disabled:opacity-50"
           :disabled="loading"
         >
           <span
             v-if="loading"
-            class="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"
-          ></span>
-          <template v-else>Reset password</template>
+            class="w-4 h-4 border-2 border-obsidian-950/30 border-t-obsidian-950 rounded-full animate-spin"
+          />
+          <span v-else>Reset password</span>
         </button>
       </form>
 
-      <div
-        class="mt-8 pt-6 border-t border-secondary-100 dark:border-secondary-700"
-      >
-        <p
-          class="text-center text-sm text-secondary-500 dark:text-secondary-400"
+      <div class="mt-6 pt-5 border-t border-hairline text-center">
+        <NuxtLink
+          to="/auth/login"
+          class="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150"
         >
-          <NuxtLink
-            to="/auth/login"
-            class="inline-flex items-center gap-1 text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 font-semibold"
-          >
-            <ArrowLeftIcon class="w-4 h-4" />
-            Back to sign in
-          </NuxtLink>
-        </p>
+          <ArrowLeftIcon class="w-3.5 h-3.5" />
+          <span>Back to sign in</span>
+        </NuxtLink>
       </div>
     </template>
   </div>

@@ -2,15 +2,15 @@ export type Theme = 'light' | 'dark' | 'system';
 
 const STORAGE_KEY = 'theme-preference';
 
-const colorMode = ref<Theme>('system');
-const isDark = ref(false);
+const colorMode = ref<Theme>('dark');
+const isDark = ref(true);
 const isHydrated = ref(false);
 
 function getSystemPreference(): boolean {
   if (import.meta.client) {
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
   }
-  return false;
+  return true;
 }
 
 function applyTheme(dark: boolean) {
@@ -50,7 +50,7 @@ function hydrateTheme() {
   if (saved && ['light', 'dark', 'system'].includes(saved)) {
     colorMode.value = saved;
   } else {
-    colorMode.value = 'system';
+    colorMode.value = 'dark';
   }
   applyTheme(resolveTheme(colorMode.value));
   isHydrated.value = true;

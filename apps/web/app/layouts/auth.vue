@@ -1,43 +1,44 @@
 <script setup lang="ts">
-import { HomeIcon } from '@heroicons/vue/24/outline';
+// Obsidian Bento centered auth layout
 </script>
 
 <template>
-  <div class="min-h-screen bg-white dark:bg-secondary-900 flex flex-col justify-center py-8 px-4 sm:py-12 sm:px-6 lg:px-8 relative overflow-hidden">
+  <div
+    class="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col items-center justify-center px-4 py-10 sm:py-14 relative overflow-hidden"
+  >
+    <!-- Subtle ambient obsidian glow -->
+    <div
+      class="pointer-events-none absolute -top-28 left-1/2 -translate-x-1/2 w-[520px] h-[260px] rounded-full bg-mint-500/[0.06] blur-3xl"
+      aria-hidden="true"
+    />
 
-    <!-- Home button -->
-    <div class="absolute top-4 left-4 sm:top-6 sm:left-6 z-10">
+    <!-- Brand mark -->
+    <div class="relative mb-7 flex flex-col items-center">
       <NuxtLink
         to="/"
-        class="flex items-center gap-1.5 sm:gap-2 px-3 py-1.5 sm:px-4 sm:py-2 text-secondary-600 dark:text-secondary-400 hover:text-primary-600 dark:hover:text-primary-400 hover:bg-white/80 dark:hover:bg-secondary-800/80 rounded-lg transition-colors group text-sm sm:text-base"
+        class="inline-flex items-center gap-2.5 group focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60 rounded-lg"
       >
-        <HomeIcon class="w-4 h-4 sm:w-5 sm:h-5 group-hover:-translate-x-0.5 transition-transform" />
-        <span class="font-medium">Home</span>
+        <img
+          src="/prospera-icon.png"
+          alt="Prospera"
+          class="w-9 h-9 rounded-xl transition-transform duration-150 group-hover:scale-105"
+        />
+        <span class="text-lg font-semibold tracking-tight text-[var(--text-primary)]">
+          Prospera
+        </span>
       </NuxtLink>
     </div>
 
-    <!-- Theme toggle -->
-    <div class="absolute top-4 right-4 sm:top-6 sm:right-6 z-10">
-      <UiThemeToggle size="md" />
-    </div>
-
-    <!-- Logo -->
-    <div class="relative mx-auto w-full max-w-md px-4 sm:px-0">
-      <NuxtLink to="/" class="flex items-center justify-center gap-2 sm:gap-3 group">
-        <img src="/prospera-logo.png" alt="Prospera" class="h-10 sm:h-12 group-hover:scale-105 transition-transform" />
-      </NuxtLink>
-    </div>
-
-    <!-- Form Card -->
-    <div class="relative mt-6 sm:mt-8 mx-auto w-full max-w-lg px-0 sm:px-4">
-      <div class="bg-white dark:bg-secondary-800 py-8 px-5 sm:py-10 sm:px-10 shadow-elevated rounded-2xl border border-secondary-100 dark:border-secondary-700">
+    <!-- Centered Obsidian Bento Card -->
+    <div class="relative w-full max-w-[420px]">
+      <div class="bento-card p-6 sm:p-8">
         <slot />
       </div>
     </div>
 
-    <!-- Footer -->
-    <p class="relative mt-6 sm:mt-8 text-center text-xs sm:text-sm text-secondary-400 dark:text-secondary-500 px-4">
-      Free forever. No credit card required.
+    <!-- Minimal Footer -->
+    <p class="relative mt-7 text-center text-xs text-[var(--text-muted)]">
+      Personal cashflow clarity, built for calm focus.
     </p>
   </div>
 </template>

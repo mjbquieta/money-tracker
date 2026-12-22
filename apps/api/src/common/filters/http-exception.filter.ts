@@ -34,11 +34,34 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         error = (resp.error as string) || exception.name;
       }
     } else if (exception instanceof Error) {
-      message = exception.message;
-      this.logger.error(
-        `Unhandled exception: ${exception.message}`,
-        exception.stack,
-      );
+      const errorWithStatus = exception as Error & {
+        status?: unknown;
+        statusCode?: unknown;
+      };
+      const numericStatus =
+        typeof errorWithStatus.status === 'number'
+          ? errorWithStatus.status
+          : typeof errorWithStatus.statusCode === 'number'
+            ? errorWithStatus.statusCode
+            : null;
+
+      if (numericStatus !== null && numericStatus >= 400 && numericStatus < 600) {
+        statusCode = numericStatus;
+        message = exception.message || message;
+        error = exception.name || HttpStatus[statusCode] || error;
+        if (statusCode >= 500) {
+          this.logger.error(
+            `Unhandled exception: ${exception.message}`,
+            exception.stack,
+          );
+        }
+      } else {
+        message = exception.message;
+        this.logger.error(
+          `Unhandled exception: ${exception.message}`,
+          exception.stack,
+        );
+      }
     }
 
     const errorResponse: ApiErrorResponse = {

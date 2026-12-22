@@ -1,0 +1,94 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bg-canvas: #F8FAFC;
+    --bg-surface: #FFFFFF;
+    --bg-elevated: #F1F5F9;
+    --bg-pill: #E2E8F0;
+    --border-hairline: #E2E8F0;
+    --border-hairline-hover: #CBD5E1;
+    --text-primary: #0F172A;
+    --text-secondary: #475569;
+    --text-muted: #64748B;
+    --accent-mint: #059669;
+    --accent-coral: #E11D48;
+    --accent-amber: #D97706;
+  }
+
+  .dark {
+    --bg-canvas: #0B0E14;
+    --bg-surface: #131822;
+    --bg-elevated: #1A2130;
+    --bg-pill: #1E2636;
+    --border-hairline: rgba(255, 255, 255, 0.07);
+    --border-hairline-hover: rgba(255, 255, 255, 0.14);
+    --text-primary: #F8FAFC;
+    --text-secondary: #94A3B8;
+    --text-muted: #64748B;
+    --accent-mint: #34D399;
+    --accent-coral: #FB7185;
+    --accent-amber: #FBBF24;
+  }
+
+  html {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    min-height: 100vh;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+}
+
+@layer components {
+  .bento-card {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    @apply rounded-2xl transition-colors duration-150;
+  }
+
+  .bento-card-interactive {
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    @apply rounded-2xl transition-colors duration-150;
+  }
+
+  .bento-card-interactive:hover {
+    border-color: var(--border-hairline-hover);
+  }
+
+  .eyebrow {
+    font-size: 10.5px;
+    line-height: 1.25;
+    letter-spacing: 0.1em;
+    @apply font-semibold uppercase text-slate-500 dark:text-slate-400;
+  }
+
+  .hero-figure {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.03em;
+  }
+}
+
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .border-hairline {
+    border-color: var(--border-hairline);
+  }
+
+  .border-hairline-hover {
+    border-color: var(--border-hairline-hover);
+  }
+}

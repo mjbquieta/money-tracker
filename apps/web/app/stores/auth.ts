@@ -18,11 +18,12 @@ interface LoginResponse {
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null);
   const isAuthenticated = computed(() => !!user.value);
+  const currency = computed(() => user.value?.settings?.currency || 'USD');
   const isHydrated = ref(false);
   const api = useApi();
   const { setAccessToken, clearAccessToken } = useAuthInterceptor();
 
-  // Hydrate user from localStorage (token is now in memory / http-only cookie)
+  // Hydrate user from localStorage (token is in memory / HTTP-only refresh cookie)
   function hydrateFromStorage() {
     if (!import.meta.client) return;
 
@@ -80,10 +81,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function register(payload: RegisterPayload) {
-    const { data, error } = await api.post<User>(
-      '/api/v1/users/register',
-      payload
-    );
+    const { data, error } = await api.post<User>('/api/v1/users/register', payload);
 
     if (error) {
       return { success: false, error };
@@ -100,13 +98,13 @@ export const useAuthStore = defineStore('auth', () => {
   async function logout() {
     await api.post('/api/v1/auth/logout', {});
     clearAuth();
-    navigateTo('/');
+    navigateTo('/auth/login');
   }
 
   async function logoutAll() {
     await api.post('/api/v1/auth/logout-all', {});
     clearAuth();
-    navigateTo('/');
+    navigateTo('/auth/login');
   }
 
   async function updateSettings(payload: UpdateSettingsPayload) {
@@ -116,7 +114,6 @@ export const useAuthStore = defineStore('auth', () => {
       return { success: false, error };
     }
 
-    // Update the user's settings in local state
     if (data && user.value) {
       user.value = {
         ...user.value,
@@ -137,7 +134,6 @@ export const useAuthStore = defineStore('auth', () => {
       return { success: false, error };
     }
 
-    // Update the user in local state
     if (data) {
       user.value = data;
       if (import.meta.client) {
@@ -161,8 +157,10 @@ export const useAuthStore = defineStore('auth', () => {
   return {
     user,
     isAuthenticated,
+    currency,
     isHydrated,
     hydrateFromStorage,
+    setAuth,
     login,
     register,
     logout,

@@ -1,92 +1,206 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
-import { UUID } from 'crypto';
-import { PrismaService } from 'src/prisma/prisma.service';
-import { CreateCategoryDto, DefaultCategory, UpdateCategoryDto } from './category.dto';
-import { PaginationQueryDto } from '../common/dto/pagination.dto';
-import { buildPrismaArgs, buildPaginatedResponse } from '../common/helpers/pagination.helper';
+import { Category, Prisma, TransactionType } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { decimalToNumber } from '../common/helpers/date.helper';
+import { CreateCategoryDto, UpdateCategoryDto } from './category.dto';
+
+export interface CategoryResponse {
+  id: string;
+  userId: string;
+  name: string;
+  type: TransactionType;
+  color: string;
+  icon: string;
+  monthlyLimit: number | null;
+  isDefault: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface DefaultCategoryPreset {
+  name: string;
+  type: TransactionType;
+  color: string;
+  icon: string;
+}
+
+const DEFAULT_CATEGORY_PRESETS: DefaultCategoryPreset[] = [
+  {
+    name: 'Food & Dining',
+    type: 'EXPENSE',
+    color: '#F59E0B',
+    icon: 'utensils',
+  },
+  {
+    name: 'Bills & Utilities',
+    type: 'EXPENSE',
+    color: '#60A5FA',
+    icon: 'bolt',
+  },
+  { name: 'Transport', type: 'EXPENSE', color: '#38BDF8', icon: 'car' },
+  { name: 'Shopping', type: 'EXPENSE', color: '#A78BFA', icon: 'shopping-bag' },
+  { name: 'Entertainment', type: 'EXPENSE', color: '#FB7185', icon: 'film' },
+  { name: 'Health', type: 'EXPENSE', color: '#34D399', icon: 'heart' },
+  { name: 'Other', type: 'EXPENSE', color: '#94A3B8', icon: 'tag' },
+  { name: 'Salary', type: 'INCOME', color: '#10B981', icon: 'banknotes' },
+  { name: 'Freelance', type: 'INCOME', color: '#34D399', icon: 'briefcase' },
+  { name: 'Investments', type: 'INCOME', color: '#2DD4BF', icon: 'chart-bar' },
+  { name: 'Other', type: 'INCOME', color: '#94A3B8', icon: 'tag' },
+];
+
+const AUTO_CREATE_DEFAULTS: Record<
+  TransactionType,
+  { color: string; icon: string }
+> = {
+  EXPENSE: { color: '#94A3B8', icon: 'tag' },
+  INCOME: { color: '#34D399', icon: 'banknotes' },
+};
 
 @Injectable()
 export class CategoryService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private serializeCategory(category: Category): CategoryResponse {
+    return {
+      id: category.id,
+      userId: category.userId,
+      name: category.name,
+      type: category.type,
+      color: category.color,
+      icon: category.icon,
+      monthlyLimit:
+        category.monthlyLimit !== null && category.monthlyLimit !== undefined
+          ? decimalToNumber(category.monthlyLimit)
+          : null,
+      isDefault: category.isDefault,
+      createdAt: category.createdAt,
+      updatedAt: category.updatedAt,
+    };
+  }
+
+  private assertMonthlyLimitAllowed(
+    type: TransactionType,
+    monthlyLimit: number | null | undefined,
+  ): void {
+    if (
+      type === 'INCOME' &&
+      monthlyLimit !== undefined &&
+      monthlyLimit !== null
+    ) {
+      throw new BadRequestException(
+        'Monthly limit can only be set on EXPENSE categories',
+      );
+    }
+  }
+
   async createDefaultCategories(
-    userId: UUID,
+    userId: string,
     tx?: Prisma.TransactionClient,
-  ) {
+  ): Promise<void> {
     const client = tx ?? this.prisma;
 
-    const defaultCategories = Object.values(DefaultCategory).map((category) => ({
-      userId,
-      name: category.charAt(0) + category.slice(1).toLowerCase(), // "BILLS" -> "Bills"
-      isDefault: true,
-      defaultCategory: category,
-    }));
-
-    return client.category.createMany({
-      data: defaultCategories,
+    await client.category.createMany({
+      data: DEFAULT_CATEGORY_PRESETS.map((preset) => ({
+        userId,
+        name: preset.name,
+        type: preset.type,
+        color: preset.color,
+        icon: preset.icon,
+        monthlyLimit: null,
+        isDefault: true,
+      })),
     });
   }
 
-  async create(
-    userId: UUID,
-    payload: CreateCategoryDto,
-    tx?: Prisma.TransactionClient,
-  ) {
-    const client = tx ?? this.prisma;
-
-    const existing = await client.category.findUnique({
+  async findAll(
+    userId: string,
+    type?: TransactionType,
+  ): Promise<CategoryResponse[]> {
+    const categories = await this.prisma.category.findMany({
       where: {
-        userId_name: {
+        userId,
+        deletedAt: null,
+        ...(type ? { type } : {}),
+      },
+      orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
+    });
+
+    return categories.map((category) => this.serializeCategory(category));
+  }
+
+  async create(
+    userId: string,
+    dto: CreateCategoryDto,
+  ): Promise<CategoryResponse> {
+    this.assertMonthlyLimitAllowed(dto.type, dto.monthlyLimit);
+
+    const name = dto.name.trim();
+    if (!name) {
+      throw new BadRequestException('Category name cannot be empty');
+    }
+
+    const monthlyLimit =
+      dto.type === 'EXPENSE' ? (dto.monthlyLimit ?? null) : null;
+
+    const existing = await this.prisma.category.findUnique({
+      where: {
+        userId_name_type: {
           userId,
-          name: payload.name,
+          name,
+          type: dto.type,
         },
       },
     });
 
     if (existing) {
-      throw new ConflictException('Category with this name already exists');
+      if (!existing.deletedAt) {
+        throw new ConflictException(
+          'Category with this name and type already exists',
+        );
+      }
+
+      const restored = await this.prisma.category.update({
+        where: { id: existing.id },
+        data: {
+          name,
+          color: dto.color,
+          icon: dto.icon,
+          monthlyLimit,
+          deletedAt: null,
+        },
+      });
+
+      return this.serializeCategory(restored);
     }
 
-    return client.category.create({
+    const created = await this.prisma.category.create({
       data: {
         userId,
-        name: payload.name,
-        description: payload.description,
-        spendingLimit: payload.spendingLimit,
+        name,
+        type: dto.type,
+        color: dto.color,
+        icon: dto.icon,
+        monthlyLimit,
         isDefault: false,
       },
     });
+
+    return this.serializeCategory(created);
   }
 
-  async findAll(userId: UUID, pagination: PaginationQueryDto) {
-    const where = {
-      userId,
-      deletedAt: null,
-    };
-
-    const prismaArgs = buildPrismaArgs(pagination);
-
-    const [items, totalCount] = await Promise.all([
-      this.prisma.category.findMany({
-        where,
-        ...prismaArgs,
-        orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
-      }),
-      this.prisma.category.count({ where }),
-    ]);
-
-    return buildPaginatedResponse(items, pagination, totalCount);
-  }
-
-  async findOne(userId: UUID, categoryId: UUID) {
+  async update(
+    userId: string,
+    id: string,
+    dto: UpdateCategoryDto,
+  ): Promise<CategoryResponse> {
     const category = await this.prisma.category.findFirst({
       where: {
-        id: categoryId,
+        id,
         userId,
         deletedAt: null,
       },
@@ -96,113 +210,202 @@ export class CategoryService {
       throw new NotFoundException('Category not found');
     }
 
-    return category;
-  }
+    this.assertMonthlyLimitAllowed(category.type, dto.monthlyLimit);
 
-  async update(userId: UUID, categoryId: UUID, payload: UpdateCategoryDto) {
-    const category = await this.findOne(userId, categoryId);
+    let trimmedName: string | undefined;
+    let softDeletedConflictId: string | null = null;
+    if (dto.name !== undefined) {
+      trimmedName = dto.name.trim();
+      if (!trimmedName) {
+        throw new BadRequestException('Category name cannot be empty');
+      }
 
-    if (category.isDefault && payload.name) {
-      throw new ConflictException('Cannot rename default categories');
-    }
+      if (trimmedName !== category.name) {
+        const conflicting = await this.prisma.category.findUnique({
+          where: {
+            userId_name_type: {
+              userId,
+              name: trimmedName,
+              type: category.type,
+            },
+          },
+        });
 
-    if (payload.name) {
-      const existing = await this.prisma.category.findFirst({
-        where: {
-          userId,
-          name: payload.name,
-          id: { not: categoryId },
-          deletedAt: null,
-        },
-      });
+        if (conflicting && conflicting.id !== id) {
+          if (!conflicting.deletedAt) {
+            throw new ConflictException(
+              'Category with this name and type already exists',
+            );
+          }
 
-      if (existing) {
-        throw new ConflictException('Category with this name already exists');
+          const [txRefs, ruleRefs] = await Promise.all([
+            this.prisma.transaction.count({
+              where: { categoryId: conflicting.id },
+            }),
+            this.prisma.recurringRule.count({
+              where: { categoryId: conflicting.id },
+            }),
+          ]);
+
+          if (txRefs > 0 || ruleRefs > 0) {
+            throw new ConflictException(
+              'Cannot rename to this name because a deleted category with historical records already holds it',
+            );
+          }
+
+          softDeletedConflictId = conflicting.id;
+        }
       }
     }
 
-    return this.prisma.category.update({
-      where: { id: categoryId },
-      data: payload,
-    });
+    const updateData = {
+      ...(trimmedName !== undefined ? { name: trimmedName } : {}),
+      ...(dto.color !== undefined ? { color: dto.color } : {}),
+      ...(dto.icon !== undefined ? { icon: dto.icon } : {}),
+      ...(dto.monthlyLimit !== undefined
+        ? {
+            monthlyLimit: category.type === 'EXPENSE' ? dto.monthlyLimit : null,
+          }
+        : {}),
+    };
+
+    try {
+      const updated = softDeletedConflictId
+        ? await this.prisma.$transaction(async (tx) => {
+            await tx.category.delete({
+              where: { id: softDeletedConflictId },
+            });
+            return tx.category.update({
+              where: { id },
+              data: updateData,
+            });
+          })
+        : await this.prisma.category.update({
+            where: { id },
+            data: updateData,
+          });
+
+      return this.serializeCategory(updated);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException(
+          'Category with this name and type already exists',
+        );
+      }
+      throw error;
+    }
   }
 
-  async delete(userId: UUID, categoryId: UUID) {
-    const category = await this.findOne(userId, categoryId);
+  async remove(userId: string, id: string): Promise<{ deleted: true }> {
+    const category = await this.prisma.category.findFirst({
+      where: {
+        id,
+        userId,
+        deletedAt: null,
+      },
+    });
 
-    if (category.isDefault) {
-      throw new ConflictException('Cannot delete default categories');
+    if (!category) {
+      throw new NotFoundException('Category not found');
     }
 
-    return this.prisma.category.update({
-      where: { id: categoryId },
+    if (category.isDefault) {
+      throw new BadRequestException('Default categories cannot be deleted');
+    }
+
+    const [transactionCount, recurringRuleCount] = await Promise.all([
+      this.prisma.transaction.count({
+        where: { categoryId: id, userId, deletedAt: null },
+      }),
+      this.prisma.recurringRule.count({
+        where: { categoryId: id, userId, deletedAt: null },
+      }),
+    ]);
+
+    if (transactionCount > 0 || recurringRuleCount > 0) {
+      const references: string[] = [];
+      if (transactionCount > 0) {
+        references.push(
+          `${transactionCount} active transaction${transactionCount === 1 ? '' : 's'}`,
+        );
+      }
+      if (recurringRuleCount > 0) {
+        references.push(
+          `${recurringRuleCount} active recurring rule${recurringRuleCount === 1 ? '' : 's'}`,
+        );
+      }
+      throw new ConflictException(
+        `Cannot delete category because it is referenced by ${references.join(' and ')}`,
+      );
+    }
+
+    await this.prisma.category.update({
+      where: { id },
       data: { deletedAt: new Date() },
     });
+
+    return { deleted: true };
   }
 
-  async getSpendingStatus(userId: UUID, categoryId: UUID, budgetPeriodId: UUID) {
-    const category = await this.findOne(userId, categoryId);
+  async findOrCreateByName(
+    userId: string,
+    name: string,
+    type: TransactionType,
+  ): Promise<{ category: CategoryResponse; created: boolean }> {
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      throw new BadRequestException('Category name cannot be empty');
+    }
 
-    const result = await this.prisma.expense.aggregate({
+    const existing = await this.prisma.category.findFirst({
       where: {
-        categoryId,
-        budgetPeriodId,
-        deletedAt: null,
-        budgetPeriod: { userId, deletedAt: null },
+        userId,
+        type,
+        name: {
+          equals: trimmedName,
+          mode: 'insensitive',
+        },
       },
-      _sum: { amount: true },
-      _count: true,
     });
 
-    const totalSpent = result._sum.amount || 0;
-    const limit = category.spendingLimit;
+    if (existing) {
+      if (!existing.deletedAt) {
+        return {
+          category: this.serializeCategory(existing),
+          created: false,
+        };
+      }
+
+      const restored = await this.prisma.category.update({
+        where: { id: existing.id },
+        data: { deletedAt: null },
+      });
+
+      return {
+        category: this.serializeCategory(restored),
+        created: true,
+      };
+    }
+
+    const defaults = AUTO_CREATE_DEFAULTS[type];
+    const created = await this.prisma.category.create({
+      data: {
+        userId,
+        name: trimmedName,
+        type,
+        color: defaults.color,
+        icon: defaults.icon,
+        monthlyLimit: null,
+        isDefault: false,
+      },
+    });
 
     return {
-      categoryId,
-      categoryName: category.name,
-      spendingLimit: limit,
-      totalSpent,
-      remaining: limit ? limit - totalSpent : null,
-      percentageUsed: limit ? (totalSpent / limit) * 100 : null,
-      isOverLimit: limit ? totalSpent > limit : false,
-      isApproachingLimit: limit ? totalSpent >= limit * 0.8 && totalSpent <= limit : false,
-      expenseCount: result._count,
+      category: this.serializeCategory(created),
+      created: true,
     };
-  }
-
-  async getAllSpendingStatus(userId: UUID, budgetPeriodId: UUID) {
-    const categories = await this.prisma.category.findMany({
-      where: { userId, deletedAt: null },
-    });
-
-    const expenses = await this.prisma.expense.groupBy({
-      by: ['categoryId'],
-      where: {
-        budgetPeriodId,
-        deletedAt: null,
-        budgetPeriod: { userId, deletedAt: null },
-      },
-      _sum: { amount: true },
-      _count: true,
-    });
-
-    const expenseMap = new Map(expenses.map((e) => [e.categoryId, e]));
-
-    return categories.map((cat) => {
-      const data = expenseMap.get(cat.id);
-      const totalSpent = data?._sum.amount || 0;
-      const limit = cat.spendingLimit;
-      return {
-        categoryId: cat.id,
-        categoryName: cat.name,
-        spendingLimit: limit,
-        totalSpent,
-        remaining: limit ? limit - totalSpent : null,
-        percentageUsed: limit ? (totalSpent / limit) * 100 : null,
-        isOverLimit: limit ? totalSpent > limit : false,
-        isApproachingLimit: limit ? totalSpent >= limit * 0.8 && totalSpent <= limit : false,
-        expenseCount: data?._count || 0,
-      };
-    });
   }
 }

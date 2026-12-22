@@ -9,13 +9,15 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { UUID } from 'crypto';
-import { TwoFactorAuthGuard } from '../auth/two-factor-auth.guard';
-import { CurrentUser } from '../auth/current-user.decorator';
-import { CategoryService } from './category.service';
-import { CreateCategoryDto, UpdateCategoryDto } from './category.dto';
-import { PaginationQueryDto } from '../common/dto/pagination.dto';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../auth/current-user.decorator';
+import { TwoFactorAuthGuard } from '../auth/two-factor-auth.guard';
+import {
+  CategoryQueryDto,
+  CreateCategoryDto,
+  UpdateCategoryDto,
+} from './category.dto';
+import { CategoryService } from './category.service';
 
 @ApiTags('Categories')
 @ApiBearerAuth()
@@ -25,54 +27,26 @@ export class CategoryController {
   constructor(private readonly categoryService: CategoryService) {}
 
   @Get()
-  findAll(
-    @CurrentUser('id') userId: UUID,
-    @Query() pagination: PaginationQueryDto,
-  ) {
-    return this.categoryService.findAll(userId, pagination);
-  }
-
-  @Get('spending-status')
-  getAllSpendingStatus(
-    @CurrentUser('id') userId: UUID,
-    @Query('budgetPeriodId') budgetPeriodId: UUID,
-  ) {
-    return this.categoryService.getAllSpendingStatus(userId, budgetPeriodId);
-  }
-
-  @Get(':id')
-  findOne(@CurrentUser('id') userId: UUID, @Param('id') id: UUID) {
-    return this.categoryService.findOne(userId, id);
-  }
-
-  @Get(':id/spending-status')
-  getSpendingStatus(
-    @CurrentUser('id') userId: UUID,
-    @Param('id') id: UUID,
-    @Query('budgetPeriodId') budgetPeriodId: UUID,
-  ) {
-    return this.categoryService.getSpendingStatus(userId, id, budgetPeriodId);
+  findAll(@CurrentUser('id') userId: string, @Query() query: CategoryQueryDto) {
+    return this.categoryService.findAll(userId, query.type);
   }
 
   @Post()
-  create(
-    @CurrentUser('id') userId: UUID,
-    @Body() payload: CreateCategoryDto,
-  ) {
-    return this.categoryService.create(userId, payload);
+  create(@CurrentUser('id') userId: string, @Body() dto: CreateCategoryDto) {
+    return this.categoryService.create(userId, dto);
   }
 
   @Patch(':id')
   update(
-    @CurrentUser('id') userId: UUID,
-    @Param('id') id: UUID,
-    @Body() payload: UpdateCategoryDto,
+    @CurrentUser('id') userId: string,
+    @Param('id') id: string,
+    @Body() dto: UpdateCategoryDto,
   ) {
-    return this.categoryService.update(userId, id, payload);
+    return this.categoryService.update(userId, id, dto);
   }
 
   @Delete(':id')
-  delete(@CurrentUser('id') userId: UUID, @Param('id') id: UUID) {
-    return this.categoryService.delete(userId, id);
+  remove(@CurrentUser('id') userId: string, @Param('id') id: string) {
+    return this.categoryService.remove(userId, id);
   }
 }
