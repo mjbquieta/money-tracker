@@ -545,7 +545,7 @@ watch(
                   <h2 class="text-sm font-semibold text-[var(--text-primary)] truncate">
                     {{ cat.name }}
                   </h2>
-                  <p class="text-xs tabular-nums text-[var(--text-muted)] mt-0.5">
+                  <p class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs tabular-nums text-[var(--text-muted)] mt-0.5">
                     <span
                       :class="
                         (cat.percentUsed ?? 0) > 100
@@ -553,9 +553,10 @@ watch(
                           : 'text-[var(--text-secondary)] font-medium'
                       "
                     >
-                      {{ formatCurrency(cat.spent, currency) }}
+                      {{ formatCurrency(cat.spent, currency) }} spent
                     </span>
-                    <span> / {{ formatCurrency(cat.monthlyLimit ?? 0, currency) }}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Limit {{ formatCurrency(cat.monthlyLimit ?? 0, currency) }}</span>
                   </p>
                 </div>
               </div>
