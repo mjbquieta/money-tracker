@@ -7,7 +7,10 @@
       "Bash(pnpm add:*)",
       "Bash(npx tsc:*)",
       "Bash(npx nest build:*)",
-      "Bash(grep:*)"
+      "Bash(grep:*)",
+      "Bash(wc:*)",
+      "Bash(pkill:*)",
+      "Bash(pnpm run build:*)"
     ]
   }
 }

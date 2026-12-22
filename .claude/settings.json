@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pnpm --filter api exec tsc --noEmit)",
+      "Bash(ls /Users/development/Development/personal/money-tracker/apps/api/.env*)",
+      "Bash(node -e \"require\\(''dotenv/config''\\); console.log\\(process.env.DATABASE_URL\\)\")",
+      "Bash(npx prisma --version)",
+      "Bash(node -e \"const h = require\\(''@heroicons/vue/24/outline''\\); console.log\\(Object.keys\\(h\\).filter\\(k => /square|grid/i.test\\(k\\)\\).join\\(''\\\\n''\\)\\)\")",
+      "Bash(pnpm --filter web build)",
+      "Bash(pnpm --filter api build)",
+      "Bash(pnpm --filter api test)",
+      "Bash(pnpm --filter api test -- --testPathPattern=budget-period)",
+      "Bash(pnpm --filter api test -- budget-period)",
+      "WebFetch(domain:www.spendee.com)",
+      "Bash(pnpm --filter api add @nestjs-modules/mailer nodemailer handlebars)",
+      "Bash(npx prisma db push)"
+    ]
+  }
+}
