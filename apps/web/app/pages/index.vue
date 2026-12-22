@@ -411,7 +411,7 @@ const capabilities = [
   >
     <!-- 1. Sticky Top Bar -->
     <header
-      class="sticky top-0 z-40 h-14 sm:h-[60px] bg-[var(--bg-canvas)]/85 backdrop-blur-md border-b border-hairline"
+      class="sticky top-0 z-40 h-14 sm:h-[60px] bg-slate-50/85 dark:bg-obsidian-950/85 backdrop-blur-md border-b border-hairline"
     >
       <div
         class="max-w-6xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4"
@@ -576,11 +576,12 @@ const capabilities = [
             <div class="lg:col-span-7 min-w-0">
               <div
                 class="bento-card shadow-elevated overflow-hidden"
+                role="region"
                 aria-label="Interactive Prospera app preview"
               >
                 <!-- Mini App Top Chrome -->
                 <div
-                  class="px-3.5 sm:px-4 py-3 border-b border-hairline bg-[var(--bg-canvas)]/70 flex flex-wrap items-center justify-between gap-2.5"
+                  class="px-3.5 sm:px-4 py-3 border-b border-hairline bg-slate-50/70 dark:bg-obsidian-950/70 flex flex-wrap items-center justify-between gap-2.5"
                 >
                   <!-- Mini Pill Navigation (mirrors layouts/default.vue) -->
                   <div
@@ -904,11 +905,17 @@ const capabilities = [
                               >
                                 {{ act.name }}
                               </p>
-                              <ArrowPathIcon
+                              <span
                                 v-if="act.recurring"
-                                class="w-3 h-3 text-[var(--text-muted)] flex-shrink-0"
                                 title="Automatic recurring entry"
-                              />
+                                class="inline-flex"
+                              >
+                                <ArrowPathIcon
+                                  class="w-3 h-3 text-[var(--text-muted)] flex-shrink-0"
+                                  role="img"
+                                  aria-label="Automatic recurring entry"
+                                />
+                              </span>
                             </div>
                             <p
                               class="text-[11px] text-[var(--text-muted)] truncate"
@@ -989,7 +996,7 @@ const capabilities = [
 
                   <!-- Centered Tabular Amount Input + Quick Presets -->
                   <div
-                    class="rounded-xl bg-[var(--bg-canvas)] border border-hairline px-4 py-4 space-y-3"
+                    class="rounded-xl bg-[var(--bg-canvas)] border border-hairline focus-within:border-mint-500/60 transition-colors duration-150 px-4 py-4 space-y-3"
                   >
                     <div class="flex items-baseline justify-center gap-1">
                       <span
@@ -1006,9 +1013,10 @@ const capabilities = [
                         :value="quickAmount"
                         type="text"
                         inputmode="decimal"
+                        maxlength="12"
                         aria-label="Sample transaction amount"
                         placeholder="0.00"
-                        class="w-36 sm:w-44 bg-transparent text-center text-3xl sm:text-[34px] font-semibold tracking-tight tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/45 focus:outline-none"
+                        class="w-36 sm:w-44 bg-transparent text-center text-3xl sm:text-[34px] font-semibold tracking-tight tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-muted)] placeholder:opacity-45 focus:outline-none"
                         @input="handleQuickAmountInput"
                       />
                     </div>
