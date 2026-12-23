@@ -205,6 +205,17 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     return { success: true, error: null };
   }
 
+  /** Clear user-specific state (admin flag, vote/author indicators, in-flight locks). */
+  function clearUserState() {
+    isAdmin.value = false;
+    votingIds.value = new Set();
+    items.value = items.value.map((item) => ({
+      ...item,
+      hasVoted: false,
+      isAuthor: false,
+    }));
+  }
+
   return {
     items,
     isAdmin,
@@ -216,5 +227,6 @@ export const useRoadmapStore = defineStore('roadmap', () => {
     toggleVote,
     updateItem,
     deleteItem,
+    clearUserState,
   };
 });

@@ -76,6 +76,17 @@ export function useAuthInterceptor() {
     return Date.now() >= tokenExpiresAt;
   }
 
+  function clearStaleClientSession() {
+    clearAccessToken();
+    if (!import.meta.client) return;
+    try {
+      useAuthStore().clearAuth();
+    } catch {
+      // Pinia may not be active yet; still clear persisted user hint
+      localStorage.removeItem('user');
+    }
+  }
+
   async function refreshAccessToken(options?: {
     silent?: boolean;
   }): Promise<string | null> {
@@ -97,7 +108,19 @@ export function useAuthInterceptor() {
         });
 
         if (!response.ok) {
-          const shouldShowModal = refreshAllowModal && everHadToken;
+          const isExplicitAuthRejection =
+            response.status === 401 || response.status === 403;
+
+          if (!refreshAllowModal) {
+            if (isExplicitAuthRejection) {
+              clearStaleClientSession();
+            } else {
+              clearAccessToken();
+            }
+            return null;
+          }
+
+          const shouldShowModal = everHadToken;
           clearAccessToken();
           // Only show modal if user had an active session (not a fresh page load or silent check)
           if (shouldShowModal) {

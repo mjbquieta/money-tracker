@@ -525,6 +525,77 @@ describe('RoadmapService', () => {
       });
     });
 
+    it('handles Prisma P2025 record-not-found race during unvote gracefully as unvoted', async () => {
+      const existingVote = createTestFeatureVote({
+        id: 'vote-1',
+        featureRequestId: 'req-1',
+        userId: regularUser.id,
+      });
+      prisma.featureRequest.findFirst.mockResolvedValue(
+        createTestFeatureRequest({
+          id: 'req-1',
+          status: FeatureRequestStatus.PLANNED,
+        }),
+      );
+      prisma.featureVote.findUnique.mockResolvedValue(existingVote);
+      prisma.featureVote.delete.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Record not found', {
+          code: 'P2025',
+          clientVersion: '7.2.0',
+        }),
+      );
+      prisma.featureVote.count.mockResolvedValue(4);
+
+      const result = await service.toggleVote(regularUser.id, 'req-1');
+
+      expect(result).toEqual({
+        id: 'req-1',
+        voteCount: 4,
+        hasVoted: false,
+      });
+    });
+
+    it('rethrows unexpected errors during featureVote.delete', async () => {
+      const existingVote = createTestFeatureVote({
+        id: 'vote-1',
+        featureRequestId: 'req-1',
+        userId: regularUser.id,
+      });
+      prisma.featureRequest.findFirst.mockResolvedValue(
+        createTestFeatureRequest({
+          id: 'req-1',
+          status: FeatureRequestStatus.PLANNED,
+        }),
+      );
+      prisma.featureVote.findUnique.mockResolvedValue(existingVote);
+      prisma.featureVote.delete.mockRejectedValue(
+        new Error('Database connection lost'),
+      );
+
+      await expect(service.toggleVote(regularUser.id, 'req-1')).rejects.toThrow(
+        'Database connection lost',
+      );
+      expect(prisma.featureVote.count).not.toHaveBeenCalled();
+    });
+
+    it('rethrows unexpected errors during featureVote.create', async () => {
+      prisma.featureRequest.findFirst.mockResolvedValue(
+        createTestFeatureRequest({
+          id: 'req-1',
+          status: FeatureRequestStatus.REQUESTED,
+        }),
+      );
+      prisma.featureVote.findUnique.mockResolvedValue(null);
+      prisma.featureVote.create.mockRejectedValue(
+        new Error('Database write failed'),
+      );
+
+      await expect(service.toggleVote(regularUser.id, 'req-1')).rejects.toThrow(
+        'Database write failed',
+      );
+      expect(prisma.featureVote.count).not.toHaveBeenCalled();
+    });
+
     it('rejects voting on SHIPPED items with BadRequestException', async () => {
       prisma.featureRequest.findFirst.mockResolvedValue(
         createTestFeatureRequest({
@@ -741,6 +812,14 @@ describe('RoadmapService', () => {
     });
 
     it('validates UpdateFeatureRequestDto and RoadmapQueryDto enums', async () => {
+      const validEmpty = plainToInstance(UpdateFeatureRequestDto, {});
+      expect(await validate(validEmpty)).toHaveLength(0);
+
+      const validTitle = plainToInstance(UpdateFeatureRequestDto, {
+        title: 'Valid title',
+      });
+      expect(await validate(validTitle)).toHaveLength(0);
+
       const validUpdate = plainToInstance(UpdateFeatureRequestDto, {
         status: FeatureRequestStatus.SHIPPED,
       });
@@ -751,6 +830,21 @@ describe('RoadmapService', () => {
       });
       const queryErrors = await validate(invalidQuery);
       expect(queryErrors.map((e) => e.property)).toContain('sort');
+    });
+
+    it('rejects explicit null values for non-nullable UpdateFeatureRequestDto fields', async () => {
+      const nullCases: Array<[Record<string, unknown>, string]> = [
+        [{ title: null }, 'title'],
+        [{ description: null }, 'description'],
+        [{ area: null }, 'area'],
+        [{ status: null }, 'status'],
+      ];
+
+      for (const [payload, expectedProperty] of nullCases) {
+        const dto = plainToInstance(UpdateFeatureRequestDto, payload);
+        const errors = await validate(dto);
+        expect(errors.map((e) => e.property)).toContain(expectedProperty);
+      }
     });
   });
 });

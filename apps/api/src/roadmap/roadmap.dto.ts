@@ -9,6 +9,7 @@ import {
   IsString,
   MaxLength,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 
 export const ROADMAP_SORT_OPTIONS = ['votes', 'newest'] as const;
@@ -74,7 +75,7 @@ export class CreateFeatureRequestDto {
 
 export class UpdateFeatureRequestDto {
   @ApiPropertyOptional({ example: 'Bank CSV Format Presets' })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @Transform(trimString)
   @IsString()
   @IsNotEmpty()
@@ -86,7 +87,7 @@ export class UpdateFeatureRequestDto {
     example:
       'Add one-click presets for common bank CSV export formats so imports map columns automatically.',
   })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @Transform(trimString)
   @IsString()
   @IsNotEmpty()
@@ -95,12 +96,12 @@ export class UpdateFeatureRequestDto {
   description?: string;
 
   @ApiPropertyOptional({ enum: FeatureRequestArea })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsEnum(FeatureRequestArea)
   area?: FeatureRequestArea;
 
   @ApiPropertyOptional({ enum: FeatureRequestStatus })
-  @IsOptional()
+  @ValidateIf((_, value) => value !== undefined)
   @IsEnum(FeatureRequestStatus)
   status?: FeatureRequestStatus;
 }

@@ -125,7 +125,7 @@ export class RoadmapService {
       if (timeDiff !== 0) {
         return timeDiff;
       }
-      return a.id.localeCompare(b.id);
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
     });
 
     return {

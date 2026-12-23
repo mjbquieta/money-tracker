@@ -42,7 +42,9 @@ const { isDark, toggleTheme, hydrateTheme } = useTheme();
 // Gate client-only state (auth session, theme icon, admin controls) behind mounted for zero SSR hydration mismatch
 const mounted = ref(false);
 const isSignedIn = computed(() => mounted.value && authStore.isAuthenticated);
-const isAdmin = computed(() => mounted.value && roadmapStore.isAdmin);
+const isAdmin = computed(
+  () => mounted.value && isSignedIn.value && roadmapStore.isAdmin,
+);
 
 type ViewTab = 'roadmap' | 'requests';
 type AreaFilter = 'ALL' | FeatureRequestArea;
@@ -58,6 +60,7 @@ const updatingIds = ref<Set<string>>(new Set());
 
 // Modal state (shared for Create and Admin Edit)
 const formModalOpen = ref(false);
+const titleInputRef = ref<HTMLInputElement | null>(null);
 const editingItem = ref<RoadmapItem | null>(null);
 const formSubmitting = ref(false);
 const formError = ref<string | string[] | null>(null);
@@ -175,7 +178,7 @@ const filteredRequests = computed(() => {
 });
 
 const showInitialSkeleton = computed(
-  () => roadmapStore.loading && !hasLoadedOnce.value,
+  () => !hasLoadedOnce.value && !loadError.value,
 );
 
 const titleTrimLength = computed(() => form.title.trim().length);
@@ -217,6 +220,9 @@ function handleOpenRequestModal() {
   form.status = 'REQUESTED';
   formError.value = null;
   formModalOpen.value = true;
+  nextTick(() => {
+    titleInputRef.value?.focus();
+  });
 }
 
 function handleOpenEditModal(item: RoadmapItem) {
@@ -227,6 +233,9 @@ function handleOpenEditModal(item: RoadmapItem) {
   form.status = item.status;
   formError.value = null;
   formModalOpen.value = true;
+  nextTick(() => {
+    titleInputRef.value?.focus();
+  });
 }
 
 function closeFormModal() {
@@ -348,7 +357,7 @@ async function handleStatusChange(
 }
 
 function canDeleteItem(item: RoadmapItem): boolean {
-  if (!mounted.value) return false;
+  if (!isSignedIn.value) return false;
   return (
     roadmapStore.isAdmin ||
     (item.isAuthor && item.status === 'REQUESTED')
@@ -409,6 +418,9 @@ onMounted(() => {
   hydrateTheme();
   authStore.hydrateFromStorage();
   mounted.value = true;
+  if (!isSignedIn.value) {
+    roadmapStore.clearUserState();
+  }
   window.addEventListener('keydown', handleGlobalKeydown);
   loadRoadmap();
 });
@@ -451,13 +463,13 @@ onUnmounted(() => {
           </NuxtLink>
 
           <span
-            class="w-px h-4 bg-[var(--border-hairline)] flex-shrink-0"
+            class="hidden sm:block w-px h-4 bg-[var(--border-hairline)] flex-shrink-0"
             aria-hidden="true"
           />
 
           <span
             aria-current="page"
-            class="text-xs sm:text-[13px] font-medium text-[var(--text-primary)] px-2 py-0.5 rounded-full bg-[var(--bg-pill)] truncate"
+            class="hidden sm:inline-flex text-xs sm:text-[13px] font-medium text-[var(--text-primary)] px-2 py-0.5 rounded-full bg-[var(--bg-pill)] truncate"
           >
             Roadmap
           </span>
@@ -854,7 +866,7 @@ onUnmounted(() => {
                     :value="item.status"
                     :disabled="updatingIds.has(item.id)"
                     :aria-label="`Status for ${item.title}`"
-                    class="h-8 px-2.5 pr-7 text-xs font-medium rounded-lg bg-[var(--bg-canvas)] border border-hairline hover:border-hairline-hover text-[var(--text-primary)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150 disabled:opacity-50"
+                    class="h-8 px-2.5 pr-7 text-xs font-medium rounded-lg bg-[var(--bg-canvas)] border border-hairline hover:border-hairline-hover text-[var(--text-primary)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150 disabled:opacity-50 dark:[color-scheme:dark]"
                     @change="handleStatusChange(item, $event)"
                   >
                     <option
@@ -1126,7 +1138,7 @@ onUnmounted(() => {
                     :value="item.status"
                     :disabled="updatingIds.has(item.id)"
                     :aria-label="`Status for ${item.title}`"
-                    class="h-8 px-2.5 pr-7 text-xs font-medium rounded-lg bg-[var(--bg-canvas)] border border-hairline hover:border-hairline-hover text-[var(--text-primary)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150 disabled:opacity-50"
+                    class="h-8 px-2.5 pr-7 text-xs font-medium rounded-lg bg-[var(--bg-canvas)] border border-hairline hover:border-hairline-hover text-[var(--text-primary)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150 disabled:opacity-50 dark:[color-scheme:dark]"
                     @change="handleStatusChange(item, $event)"
                   >
                     <option
@@ -1297,6 +1309,7 @@ onUnmounted(() => {
                   </div>
                   <input
                     id="roadmap-title"
+                    ref="titleInputRef"
                     v-model="form.title"
                     type="text"
                     minlength="3"
@@ -1377,7 +1390,7 @@ onUnmounted(() => {
                   <select
                     id="roadmap-status"
                     v-model="form.status"
-                    class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
+                    class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150 dark:[color-scheme:dark]"
                   >
                     <option
                       v-for="opt in STATUS_OPTIONS"
