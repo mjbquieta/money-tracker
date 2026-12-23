@@ -19,6 +19,7 @@ export function createTestCategory(overrides: Record<string, unknown> = {}) {
   return {
     id: randomUUID(),
     userId: randomUUID(),
+    parentId: null,
     name: `Category ${Date.now()}`,
     type: 'EXPENSE',
     color: '#34D399',

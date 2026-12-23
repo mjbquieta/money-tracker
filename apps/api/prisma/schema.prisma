@@ -101,6 +101,7 @@ model Settings {
 model Category {
   id           String          @id @default(uuid())
   userId       String          @map("user_id")
+  parentId     String?         @map("parent_id")
   name         String
   type         TransactionType
   color        String
@@ -112,11 +113,14 @@ model Category {
   deletedAt    DateTime?       @map("deleted_at")
 
   user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent         Category?       @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children       Category[]      @relation("CategoryHierarchy")
   transactions   Transaction[]
   recurringRules RecurringRule[]
 
   @@unique([userId, name, type])
   @@index([userId, type])
+  @@index([userId, parentId])
   @@map("categories")
 }
 
