@@ -983,6 +983,9 @@ export class TransactionService {
         type,
         deletedAt: null,
         recurringRuleId: null,
+        category: {
+          deletedAt: null,
+        },
         date: {
           gte: startDate,
           lte: endDate,

@@ -1486,6 +1486,9 @@ describe('TransactionService', () => {
           type: 'EXPENSE',
           deletedAt: null,
           recurringRuleId: null,
+          category: {
+            deletedAt: null,
+          },
           date: {
             gte: parseCalendarDate('2026-09-24'),
             lte: parseCalendarDate('2026-12-23'),
