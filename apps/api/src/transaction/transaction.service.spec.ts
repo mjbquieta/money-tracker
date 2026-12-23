@@ -6,6 +6,7 @@ import { UUID } from 'crypto';
 import { TransactionService } from './transaction.service';
 import {
   CreateTransactionDto,
+  SuggestionsQueryDto,
   TransactionQueryDto,
   UpdateTransactionDto,
 } from './transaction.dto';
@@ -196,10 +197,12 @@ describe('TransactionService', () => {
       });
       expect(res.items[0].category).toEqual({
         id: cat.id,
+        parentId: null,
         name: cat.name,
         type: cat.type,
         color: cat.color,
         icon: cat.icon,
+        parent: null,
       });
       const findManyCalls = prisma.transaction.findMany.mock.calls as Array<
         [
@@ -594,6 +597,9 @@ describe('TransactionService', () => {
           color: '#F59E0B',
           icon: 'utensils',
           spent: 600,
+          prevMonthSpent: 0,
+          deltaPercent: null,
+          subcategoryCount: 0,
           monthlyLimit: 500,
           percentUsed: 120,
           remaining: -100,
@@ -604,6 +610,9 @@ describe('TransactionService', () => {
           color: '#60A5FA',
           icon: 'bolt',
           spent: 700,
+          prevMonthSpent: 1000,
+          deltaPercent: -30,
+          subcategoryCount: 0,
           monthlyLimit: 1000,
           percentUsed: 70,
           remaining: 300,
@@ -614,6 +623,9 @@ describe('TransactionService', () => {
           color: '#94A3B8',
           icon: 'tag',
           spent: 200,
+          prevMonthSpent: 0,
+          deltaPercent: null,
+          subcategoryCount: 0,
           monthlyLimit: null,
           percentUsed: null,
           remaining: null,
@@ -811,6 +823,711 @@ describe('TransactionService', () => {
       });
       expect(dto.note).toBeNull();
       expect(await validate(dto)).toHaveLength(0);
+    });
+
+    it('validates SuggestionsQueryDto type enum', async () => {
+      const valid = plainToInstance(SuggestionsQueryDto, {
+        type: 'EXPENSE',
+      });
+      expect(await validate(valid)).toHaveLength(0);
+
+      const invalid = plainToInstance(SuggestionsQueryDto, {
+        type: 'TRANSFER',
+      });
+      const errors = await validate(invalid);
+      expect(errors.map((e) => e.property)).toEqual(['type']);
+    });
+  });
+
+  describe('subcategories rollup, insights & suggestions', () => {
+    it('filters by parent categoryId including direct parent and child subcategory transactions (even soft-deleted children)', async () => {
+      prisma.category.findFirst.mockResolvedValue(
+        createTestCategory({
+          id: 'parent-1',
+          userId,
+          parentId: null,
+          name: 'Transport',
+        }),
+      );
+      prisma.category.findMany.mockResolvedValue([
+        { id: 'child-1' },
+        { id: 'child-2' },
+      ]);
+      prisma.transaction.findMany.mockResolvedValue([
+        createTestTransaction({
+          id: 'tx-sub',
+          userId,
+          type: 'EXPENSE',
+          name: 'Shell Gas',
+          amount: 1500,
+          date: parseCalendarDate('2026-12-20'),
+          categoryId: 'child-1',
+          category: {
+            id: 'child-1',
+            parentId: 'parent-1',
+            name: 'Gasoline',
+            type: 'EXPENSE',
+            color: '#38BDF8',
+            icon: 'car',
+            parent: { id: 'parent-1', name: 'Transport' },
+          },
+        }),
+      ]);
+      prisma.transaction.count.mockResolvedValue(1);
+      prisma.transaction.groupBy.mockResolvedValue([
+        { type: 'EXPENSE', _sum: { amount: 1500 } },
+      ]);
+
+      const res = await service.findAll(
+        userId,
+        { categoryId: 'parent-1' },
+        '2026-12-23',
+      );
+
+      expect(prisma.category.findMany).toHaveBeenCalledWith({
+        where: { userId, parentId: 'parent-1' },
+        select: { id: true },
+      });
+      const findManyCalls = prisma.transaction.findMany.mock.calls as Array<
+        [{ where: { categoryId: { in: string[] } } }]
+      >;
+      expect(findManyCalls[0][0].where.categoryId).toEqual({
+        in: ['parent-1', 'child-1', 'child-2'],
+      });
+      expect(res.items[0].category).toEqual({
+        id: 'child-1',
+        parentId: 'parent-1',
+        name: 'Gasoline',
+        type: 'EXPENSE',
+        color: '#38BDF8',
+        icon: 'car',
+        parent: { id: 'parent-1', name: 'Transport' },
+      });
+    });
+
+    it('filters by exact subcategoryId without expanding children when category has a parentId', async () => {
+      prisma.category.findFirst.mockResolvedValue(
+        createTestCategory({
+          id: 'child-1',
+          userId,
+          parentId: 'parent-1',
+          name: 'Gasoline',
+        }),
+      );
+      prisma.transaction.findMany.mockResolvedValue([]);
+      prisma.transaction.count.mockResolvedValue(0);
+      prisma.transaction.groupBy.mockResolvedValue([]);
+
+      await service.findAll(userId, { categoryId: 'child-1' }, '2026-12-23');
+
+      expect(prisma.category.findMany).not.toHaveBeenCalled();
+      const findManyCalls = prisma.transaction.findMany.mock.calls as Array<
+        [{ where: { categoryId: string } }]
+      >;
+      expect(findManyCalls[0][0].where.categoryId).toBe('child-1');
+    });
+
+    it('rolls up child subcategory spend (including soft-deleted children) into parent in getSummary and computes prevMonthSpent, deltaPercent, and subcategoryCount', async () => {
+      const parentTransport = createTestCategory({
+        id: 'parent-1',
+        userId,
+        parentId: null,
+        name: 'Transport',
+        type: 'EXPENSE',
+        color: '#38BDF8',
+        icon: 'car',
+        monthlyLimit: 8000,
+        deletedAt: null,
+      });
+      const childGas = createTestCategory({
+        id: 'child-1',
+        userId,
+        parentId: 'parent-1',
+        name: 'Gasoline',
+        type: 'EXPENSE',
+        color: '#38BDF8',
+        icon: 'car',
+        monthlyLimit: null,
+        deletedAt: null,
+      });
+      const childDeletedToll = createTestCategory({
+        id: 'child-deleted',
+        userId,
+        parentId: 'parent-1',
+        name: 'Old Toll',
+        type: 'EXPENSE',
+        color: '#38BDF8',
+        icon: 'car',
+        monthlyLimit: null,
+        deletedAt: new Date('2026-12-01T00:00:00.000Z'),
+      });
+
+      const windowRows = [
+        // Prev month (2026-11): Gasoline 2000
+        {
+          type: 'EXPENSE',
+          amount: 2000,
+          date: parseCalendarDate('2026-11-15'),
+          categoryId: childGas.id,
+        },
+        // Target month (2026-12): Transport direct 500 + Gasoline 3000 + Old Toll (soft-deleted) 500 = 4000
+        {
+          type: 'EXPENSE',
+          amount: 500,
+          date: parseCalendarDate('2026-12-05'),
+          categoryId: parentTransport.id,
+        },
+        {
+          type: 'EXPENSE',
+          amount: 3000,
+          date: parseCalendarDate('2026-12-10'),
+          categoryId: childGas.id,
+        },
+        {
+          type: 'EXPENSE',
+          amount: 500,
+          date: parseCalendarDate('2026-12-12'),
+          categoryId: childDeletedToll.id,
+        },
+      ];
+
+      prisma.transaction.findMany
+        .mockResolvedValueOnce(windowRows)
+        .mockResolvedValueOnce([]);
+      prisma.category.findMany.mockResolvedValueOnce([
+        parentTransport,
+        childGas,
+        childDeletedToll,
+      ]);
+
+      const summary = await service.getSummary(userId, '2026-12', '2026-12-23');
+
+      expect(prisma.category.findMany).toHaveBeenCalledWith({
+        where: { userId, type: 'EXPENSE' },
+        orderBy: { name: 'asc' },
+      });
+      expect(summary.categories).toEqual([
+        {
+          categoryId: 'parent-1',
+          name: 'Transport',
+          color: '#38BDF8',
+          icon: 'car',
+          spent: 4000,
+          prevMonthSpent: 2000,
+          deltaPercent: 100,
+          subcategoryCount: 1,
+          monthlyLimit: 8000,
+          percentUsed: 50,
+          remaining: 4000,
+        },
+      ]);
+    });
+
+    it('returns 6-month trend, subcategory breakdown, and month transactions in getCategoryInsights and resolves child ID to parent', async () => {
+      const parentTransport = createTestCategory({
+        id: 'parent-1',
+        userId,
+        parentId: null,
+        name: 'Transport',
+        type: 'EXPENSE',
+        color: '#38BDF8',
+        icon: 'car',
+        monthlyLimit: 8000,
+        deletedAt: null,
+      });
+      const childGas = createTestCategory({
+        id: 'child-1',
+        userId,
+        parentId: 'parent-1',
+        name: 'Gasoline',
+        type: 'EXPENSE',
+        color: '#38BDF8',
+        icon: 'car',
+        deletedAt: null,
+      });
+      const childPms = createTestCategory({
+        id: 'child-2',
+        userId,
+        parentId: 'parent-1',
+        name: 'Car PMS',
+        type: 'EXPENSE',
+        color: '#60A5FA',
+        icon: 'wrench',
+        deletedAt: null,
+      });
+      const childDeletedWithSpend = createTestCategory({
+        id: 'child-deleted-spent',
+        userId,
+        parentId: 'parent-1',
+        name: 'Archived Toll',
+        type: 'EXPENSE',
+        color: '#94A3B8',
+        icon: 'tag',
+        deletedAt: new Date('2026-12-10T00:00:00.000Z'),
+      });
+      const childDeletedNoSpend = createTestCategory({
+        id: 'child-deleted-zero',
+        userId,
+        parentId: 'parent-1',
+        name: 'Unused Old',
+        type: 'EXPENSE',
+        color: '#94A3B8',
+        icon: 'tag',
+        deletedAt: new Date('2026-10-10T00:00:00.000Z'),
+      });
+
+      // Passing child-1 resolves to parent-1 via included parent
+      prisma.category.findFirst.mockResolvedValueOnce({
+        ...childGas,
+        parent: parentTransport,
+      });
+      prisma.category.findMany.mockResolvedValueOnce([
+        childGas,
+        childPms,
+        childDeletedWithSpend,
+        childDeletedNoSpend,
+      ]);
+
+      const txDecGas = createTestTransaction({
+        id: 'tx-dec-gas',
+        userId,
+        type: 'EXPENSE',
+        name: 'Shell Gas',
+        amount: 3000,
+        date: parseCalendarDate('2026-12-20'),
+        categoryId: childGas.id,
+        category: {
+          id: childGas.id,
+          parentId: parentTransport.id,
+          name: childGas.name,
+          type: 'EXPENSE',
+          color: childGas.color,
+          icon: childGas.icon,
+          parent: { id: parentTransport.id, name: parentTransport.name },
+        },
+      });
+      const txDecDirect = createTestTransaction({
+        id: 'tx-dec-direct',
+        userId,
+        type: 'EXPENSE',
+        name: 'Parking',
+        amount: 750,
+        date: parseCalendarDate('2026-12-15'),
+        categoryId: parentTransport.id,
+        category: {
+          id: parentTransport.id,
+          parentId: null,
+          name: parentTransport.name,
+          type: 'EXPENSE',
+          color: parentTransport.color,
+          icon: parentTransport.icon,
+          parent: null,
+        },
+      });
+      const txDecDeletedChild = createTestTransaction({
+        id: 'tx-dec-archived',
+        userId,
+        type: 'EXPENSE',
+        name: 'RFID Load',
+        amount: 250,
+        date: parseCalendarDate('2026-12-08'),
+        categoryId: childDeletedWithSpend.id,
+        category: {
+          id: childDeletedWithSpend.id,
+          parentId: parentTransport.id,
+          name: childDeletedWithSpend.name,
+          type: 'EXPENSE',
+          color: childDeletedWithSpend.color,
+          icon: childDeletedWithSpend.icon,
+          parent: { id: parentTransport.id, name: parentTransport.name },
+        },
+      });
+      const txOctGas = createTestTransaction({
+        id: 'tx-oct-gas',
+        userId,
+        type: 'EXPENSE',
+        name: 'Petron',
+        amount: 1200,
+        date: parseCalendarDate('2026-10-05'),
+        categoryId: childGas.id,
+      });
+
+      prisma.transaction.findMany.mockResolvedValueOnce([
+        txDecGas,
+        txDecDirect,
+        txDecDeletedChild,
+        txOctGas,
+      ]);
+
+      const insights = await service.getCategoryInsights(
+        userId,
+        childGas.id,
+        '2026-12',
+        '2026-12-23',
+      );
+
+      expect(recurringService.materializeDue).toHaveBeenCalledWith(
+        userId,
+        '2026-12-23',
+      );
+      expect(insights.category).toEqual({
+        id: parentTransport.id,
+        name: 'Transport',
+        type: 'EXPENSE',
+        color: '#38BDF8',
+        icon: 'car',
+        monthlyLimit: 8000,
+      });
+      expect(insights.month).toBe('2026-12');
+      expect(insights.totalSpent).toBe(4000);
+      expect(insights.prevMonthSpent).toBe(0);
+      expect(insights.deltaPercent).toBeNull();
+      expect(insights.monthlyLimit).toBe(8000);
+      expect(insights.percentUsed).toBe(50);
+      expect(insights.remaining).toBe(4000);
+      expect(insights.trend).toEqual([
+        { month: '2026-07', label: 'Jul', spent: 0 },
+        { month: '2026-08', label: 'Aug', spent: 0 },
+        { month: '2026-09', label: 'Sep', spent: 0 },
+        { month: '2026-10', label: 'Oct', spent: 1200 },
+        { month: '2026-11', label: 'Nov', spent: 0 },
+        { month: '2026-12', label: 'Dec', spent: 4000 },
+      ]);
+      expect(insights.breakdown).toEqual([
+        {
+          categoryId: childGas.id,
+          name: 'Gasoline',
+          color: '#38BDF8',
+          icon: 'car',
+          isDirectParent: false,
+          spent: 3000,
+          sharePercent: 75,
+          transactionCount: 1,
+        },
+        {
+          categoryId: parentTransport.id,
+          name: 'Transport',
+          color: '#38BDF8',
+          icon: 'car',
+          isDirectParent: true,
+          spent: 750,
+          sharePercent: 18.75,
+          transactionCount: 1,
+        },
+        {
+          categoryId: childDeletedWithSpend.id,
+          name: 'Archived Toll',
+          color: '#94A3B8',
+          icon: 'tag',
+          isDirectParent: false,
+          spent: 250,
+          sharePercent: 6.25,
+          transactionCount: 1,
+        },
+        {
+          categoryId: childPms.id,
+          name: 'Car PMS',
+          color: '#60A5FA',
+          icon: 'wrench',
+          isDirectParent: false,
+          spent: 0,
+          sharePercent: 0,
+          transactionCount: 0,
+        },
+      ]);
+      expect(insights.transactions.map((t) => t.id)).toEqual([
+        'tx-dec-gas',
+        'tx-dec-direct',
+        'tx-dec-archived',
+      ]);
+      expect(insights.transactions[0].category?.parent).toEqual({
+        id: parentTransport.id,
+        name: 'Transport',
+      });
+    });
+
+    it('throws NotFoundException in getCategoryInsights when category does not exist', async () => {
+      prisma.category.findFirst.mockResolvedValueOnce(null);
+
+      await expect(
+        service.getCategoryInsights(
+          userId,
+          'missing-id',
+          '2026-12',
+          '2026-12-23',
+        ),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('throws NotFoundException in getCategoryInsights when child category parent is missing', async () => {
+      prisma.category.findFirst
+        .mockResolvedValueOnce({
+          ...createTestCategory({
+            id: 'orphan-child',
+            userId,
+            parentId: 'missing-parent',
+          }),
+          parent: null,
+        })
+        .mockResolvedValueOnce(null);
+
+      await expect(
+        service.getCategoryInsights(
+          userId,
+          'orphan-child',
+          '2026-12',
+          '2026-12-23',
+        ),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('omits direct parent from breakdown when directSpent is 0 and computes non-null deltaPercent in getCategoryInsights', async () => {
+      const parentTransport = createTestCategory({
+        id: 'parent-1',
+        userId,
+        parentId: null,
+        name: 'Transport',
+        type: 'EXPENSE',
+        color: '#38BDF8',
+        icon: 'car',
+        monthlyLimit: 5000,
+      });
+      const childGas = createTestCategory({
+        id: 'child-1',
+        userId,
+        parentId: 'parent-1',
+        name: 'Gasoline',
+        type: 'EXPENSE',
+        color: '#38BDF8',
+        icon: 'car',
+      });
+
+      prisma.category.findFirst.mockResolvedValueOnce({
+        ...parentTransport,
+        parent: null,
+      });
+      prisma.category.findMany.mockResolvedValueOnce([childGas]);
+      prisma.transaction.findMany.mockResolvedValueOnce([
+        createTestTransaction({
+          id: 'tx-dec',
+          userId,
+          type: 'EXPENSE',
+          name: 'Shell',
+          amount: 3000,
+          date: parseCalendarDate('2026-12-10'),
+          categoryId: childGas.id,
+        }),
+        createTestTransaction({
+          id: 'tx-nov',
+          userId,
+          type: 'EXPENSE',
+          name: 'Shell',
+          amount: 2000,
+          date: parseCalendarDate('2026-11-10'),
+          categoryId: childGas.id,
+        }),
+      ]);
+
+      const insights = await service.getCategoryInsights(
+        userId,
+        parentTransport.id,
+        undefined,
+        '2026-12-23',
+      );
+
+      expect(insights.month).toBe('2026-12');
+      expect(insights.totalSpent).toBe(3000);
+      expect(insights.prevMonthSpent).toBe(2000);
+      expect(insights.deltaPercent).toBe(50);
+      expect(insights.breakdown).toHaveLength(1);
+      expect(insights.breakdown[0]).toMatchObject({
+        categoryId: childGas.id,
+        isDirectParent: false,
+        spent: 3000,
+        sharePercent: 100,
+        transactionCount: 1,
+      });
+    });
+
+    it('returns top 6 manual transaction suggestions from last 90 days ranked by frequency then recency', async () => {
+      const gasCat = {
+        id: 'child-gas',
+        parentId: 'parent-transport',
+        name: 'Gasoline',
+        type: 'EXPENSE' as const,
+        color: '#38BDF8',
+        icon: 'car',
+        parent: { id: 'parent-transport', name: 'Transport' },
+      };
+      const foodCat = {
+        id: 'cat-food',
+        parentId: null,
+        name: 'Food & Dining',
+        type: 'EXPENSE' as const,
+        color: '#F59E0B',
+        icon: 'utensils',
+        parent: null,
+      };
+
+      const rows = [
+        // Group A: "Shell Gas" (count 3, latest 2026-12-22, latest amount 1600, latest casing "Shell Gas")
+        createTestTransaction({
+          name: 'Shell Gas',
+          amount: 1600,
+          date: parseCalendarDate('2026-12-22'),
+          createdAt: new Date('2026-12-22T10:00:00.000Z'),
+          categoryId: gasCat.id,
+          category: gasCat,
+        }),
+        createTestTransaction({
+          name: '  shell gas ',
+          amount: 1400,
+          date: parseCalendarDate('2026-12-10'),
+          createdAt: new Date('2026-12-10T10:00:00.000Z'),
+          categoryId: gasCat.id,
+          category: gasCat,
+        }),
+        createTestTransaction({
+          name: 'SHELL GAS',
+          amount: 1500,
+          date: parseCalendarDate('2026-11-28'),
+          createdAt: new Date('2026-11-28T10:00:00.000Z'),
+          categoryId: gasCat.id,
+          category: gasCat,
+        }),
+        // Group B: "Coffee" (count 2, latest 2026-12-21)
+        createTestTransaction({
+          name: 'Coffee',
+          amount: 180,
+          date: parseCalendarDate('2026-12-21'),
+          createdAt: new Date('2026-12-21T08:00:00.000Z'),
+          categoryId: foodCat.id,
+          category: foodCat,
+        }),
+        createTestTransaction({
+          name: 'coffee',
+          amount: 150,
+          date: parseCalendarDate('2026-12-01'),
+          createdAt: new Date('2026-12-01T08:00:00.000Z'),
+          categoryId: foodCat.id,
+          category: foodCat,
+        }),
+        // Group C: "Lunch" (count 2, latest 2026-12-19) -> behind Coffee by recency
+        createTestTransaction({
+          name: 'Lunch',
+          amount: 250,
+          date: parseCalendarDate('2026-12-19'),
+          createdAt: new Date('2026-12-19T12:00:00.000Z'),
+          categoryId: foodCat.id,
+          category: foodCat,
+        }),
+        createTestTransaction({
+          name: 'Lunch',
+          amount: 220,
+          date: parseCalendarDate('2026-12-02'),
+          createdAt: new Date('2026-12-02T12:00:00.000Z'),
+          categoryId: foodCat.id,
+          category: foodCat,
+        }),
+        // 5 single-occurrence entries to verify top-6 cap & recency tiebreak
+        createTestTransaction({
+          name: 'Dinner',
+          amount: 500,
+          date: parseCalendarDate('2026-12-23'),
+          createdAt: new Date('2026-12-23T18:00:00.000Z'),
+          categoryId: foodCat.id,
+          category: foodCat,
+        }),
+        createTestTransaction({
+          name: 'Snacks',
+          amount: 95,
+          date: parseCalendarDate('2026-12-20'),
+          createdAt: new Date('2026-12-20T15:00:00.000Z'),
+          categoryId: foodCat.id,
+          category: foodCat,
+        }),
+        createTestTransaction({
+          name: 'Breakfast',
+          amount: 120,
+          date: parseCalendarDate('2026-12-18'),
+          createdAt: new Date('2026-12-18T09:00:00.000Z'),
+          categoryId: foodCat.id,
+          category: foodCat,
+        }),
+        createTestTransaction({
+          name: 'Bakery',
+          amount: 85,
+          date: parseCalendarDate('2026-12-17'),
+          createdAt: new Date('2026-12-17T09:00:00.000Z'),
+          categoryId: foodCat.id,
+          category: foodCat,
+        }),
+        createTestTransaction({
+          name: 'Old Entry',
+          amount: 60,
+          date: parseCalendarDate('2026-10-01'),
+          createdAt: new Date('2026-10-01T09:00:00.000Z'),
+          categoryId: foodCat.id,
+          category: foodCat,
+        }),
+      ];
+
+      prisma.transaction.findMany.mockResolvedValueOnce(rows);
+
+      const suggestions = await service.getSuggestions(
+        userId,
+        'EXPENSE',
+        '2026-12-23',
+      );
+
+      expect(prisma.transaction.findMany).toHaveBeenCalledWith({
+        where: {
+          userId,
+          type: 'EXPENSE',
+          deletedAt: null,
+          recurringRuleId: null,
+          date: {
+            gte: parseCalendarDate('2026-09-24'),
+            lte: parseCalendarDate('2026-12-23'),
+          },
+        },
+        include: {
+          category: {
+            select: {
+              id: true,
+              parentId: true,
+              name: true,
+              type: true,
+              color: true,
+              icon: true,
+              parent: {
+                select: {
+                  id: true,
+                  name: true,
+                },
+              },
+            },
+          },
+        },
+        orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+      });
+
+      expect(suggestions).toHaveLength(6);
+      expect(
+        suggestions.map((s) => ({
+          name: s.name,
+          count: s.count,
+          amount: s.amount,
+        })),
+      ).toEqual([
+        { name: 'Shell Gas', count: 3, amount: 1600 },
+        { name: 'Coffee', count: 2, amount: 180 },
+        { name: 'Lunch', count: 2, amount: 250 },
+        { name: 'Dinner', count: 1, amount: 500 },
+        { name: 'Snacks', count: 1, amount: 95 },
+        { name: 'Breakfast', count: 1, amount: 120 },
+      ]);
+      expect(suggestions[0].category).toEqual(gasCat);
     });
   });
 });

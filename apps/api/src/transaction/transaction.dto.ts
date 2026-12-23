@@ -250,6 +250,12 @@ export class SummaryQueryDto {
   month?: string;
 }
 
+export class SuggestionsQueryDto {
+  @ApiProperty({ enum: TransactionType, example: TransactionType.EXPENSE })
+  @IsEnum(TransactionType)
+  type: TransactionType;
+}
+
 export class ImportTransactionsDto {
   @ApiProperty({
     example:
