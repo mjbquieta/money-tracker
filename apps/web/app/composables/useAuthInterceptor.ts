@@ -1,6 +1,7 @@
 // Module-scoped state — shared across all composable instances
 let accessToken: string | null = null;
 let refreshPromise: Promise<string | null> | null = null;
+let refreshAllowModal = false;
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 let tokenExpiresAt: number | null = null;
 
@@ -75,7 +76,13 @@ export function useAuthInterceptor() {
     return Date.now() >= tokenExpiresAt;
   }
 
-  async function refreshAccessToken(): Promise<string | null> {
+  async function refreshAccessToken(options?: {
+    silent?: boolean;
+  }): Promise<string | null> {
+    if (!options?.silent) {
+      refreshAllowModal = true;
+    }
+
     // If a refresh is already in progress, wait for it
     if (refreshPromise) {
       return refreshPromise;
@@ -90,9 +97,10 @@ export function useAuthInterceptor() {
         });
 
         if (!response.ok) {
+          const shouldShowModal = refreshAllowModal && everHadToken;
           clearAccessToken();
-          // Only show modal if user had an active session (not a fresh page load)
-          if (everHadToken) {
+          // Only show modal if user had an active session (not a fresh page load or silent check)
+          if (shouldShowModal) {
             sessionExpired.value = true;
           }
           return null;
@@ -108,19 +116,22 @@ export function useAuthInterceptor() {
           return newToken;
         }
 
+        const shouldShowModal = refreshAllowModal && everHadToken;
         clearAccessToken();
-        if (everHadToken) {
+        if (shouldShowModal) {
           sessionExpired.value = true;
         }
         return null;
       } catch {
+        const shouldShowModal = refreshAllowModal && everHadToken;
         clearAccessToken();
-        if (everHadToken) {
+        if (shouldShowModal) {
           sessionExpired.value = true;
         }
         return null;
       } finally {
         refreshPromise = null;
+        refreshAllowModal = false;
       }
     })();
 

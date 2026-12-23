@@ -373,3 +373,65 @@ export interface ApiErrorEnvelope {
   error: ApiError;
   meta: ApiResponseMeta;
 }
+
+// Roadmap & Feature Requests
+export type FeatureRequestStatus =
+  | 'REQUESTED'
+  | 'PLANNED'
+  | 'IN_PROGRESS'
+  | 'SHIPPED';
+
+export type FeatureRequestArea =
+  | 'CORE'
+  | 'BUDGETS'
+  | 'ANALYTICS'
+  | 'RECURRING'
+  | 'MOBILE'
+  | 'OTHER';
+
+export type RoadmapSortOption = 'votes' | 'newest';
+
+export interface RoadmapItem {
+  id: string;
+  title: string;
+  description: string;
+  status: FeatureRequestStatus;
+  area: FeatureRequestArea;
+  voteCount: number;
+  hasVoted: boolean;
+  isAuthor: boolean;
+  authorName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RoadmapListResponse {
+  isAdmin: boolean;
+  items: RoadmapItem[];
+}
+
+export interface RoadmapQuery {
+  status?: FeatureRequestStatus;
+  area?: FeatureRequestArea;
+  sort?: RoadmapSortOption;
+}
+
+export interface CreateRoadmapItemPayload {
+  title: string;
+  description: string;
+  area?: FeatureRequestArea;
+  status?: FeatureRequestStatus;
+}
+
+export interface UpdateRoadmapItemPayload {
+  title?: string;
+  description?: string;
+  area?: FeatureRequestArea;
+  status?: FeatureRequestStatus;
+}
+
+export interface ToggleVoteResponse {
+  id: string;
+  voteCount: number;
+  hasVoted: boolean;
+}
