@@ -10,11 +10,13 @@ import {
   XMarkIcon,
 } from '@heroicons/vue/24/outline';
 import type {
+  Category,
   ExportTransactionsQuery,
   Transaction,
   TransactionType,
 } from '~/types';
 import {
+  formatCategoryLabel,
   formatCurrency,
   formatDateGroupHeader,
   formatShortDate,
@@ -38,16 +40,31 @@ interface TransactionDateGroup {
   items: Transaction[];
 }
 
+interface CategorySelectOption {
+  id: string;
+  label: string;
+}
+
 const PAGE_LIMIT = 50;
 
+const route = useRoute();
+const router = useRouter();
 const monthStore = useMonthStore();
 const categoryStore = useCategoryStore();
 const transactionStore = useTransactionStore();
 const drawerStore = useTransactionDrawerStore();
 const authStore = useAuthStore();
 
+function readCategoryIdFromQuery(queryValue: unknown): string {
+  if (typeof queryValue === 'string') return queryValue.trim();
+  if (Array.isArray(queryValue) && typeof queryValue[0] === 'string') {
+    return queryValue[0].trim();
+  }
+  return '';
+}
+
 const typeFilter = ref<TypeFilter>('ALL');
-const selectedCategoryId = ref('');
+const selectedCategoryId = ref(readCategoryIdFromQuery(route.query.categoryId));
 const dateScope = ref<DateScope>('month');
 const customStartDate = ref('');
 const customEndDate = ref('');
@@ -113,14 +130,42 @@ const scopeLabel = computed(() => {
   return 'Custom range';
 });
 
-const filteredCategoryOptions = computed(() => {
+function buildHierarchicalCategoryOptions(
+  parents: Category[],
+): CategorySelectOption[] {
+  const options: CategorySelectOption[] = [];
+  for (const parent of parents) {
+    options.push({
+      id: parent.id,
+      label: parent.name,
+    });
+    const children = categoryStore.getSubcategories(parent.id);
+    for (const child of children) {
+      options.push({
+        id: child.id,
+        label: `\u00A0\u00A0↳ ${child.name}`,
+      });
+    }
+  }
+  return options;
+}
+
+const expenseCategoryOptions = computed<CategorySelectOption[]>(() =>
+  buildHierarchicalCategoryOptions(categoryStore.parentExpenseCategories),
+);
+
+const incomeCategoryOptions = computed<CategorySelectOption[]>(() =>
+  buildHierarchicalCategoryOptions(categoryStore.parentIncomeCategories),
+);
+
+const filteredCategoryOptions = computed<CategorySelectOption[]>(() => {
   if (typeFilter.value === 'EXPENSE') {
-    return categoryStore.expenseCategories;
+    return expenseCategoryOptions.value;
   }
   if (typeFilter.value === 'INCOME') {
-    return categoryStore.incomeCategories;
+    return incomeCategoryOptions.value;
   }
-  return categoryStore.categories;
+  return [...expenseCategoryOptions.value, ...incomeCategoryOptions.value];
 });
 
 const apiErrorMessage = computed(() => {
@@ -237,6 +282,12 @@ function resetFilters() {
   searchInput.value = '';
   debouncedSearch.value = '';
   exportError.value = null;
+
+  if (route.query.categoryId !== undefined) {
+    const nextQuery = { ...route.query };
+    delete nextQuery.categoryId;
+    void router.replace({ query: nextQuery });
+  }
 }
 
 function formatSignedAmount(tx: Transaction): string {
@@ -316,6 +367,36 @@ watch(searchInput, (value) => {
     debouncedSearch.value = trimmed;
     searchTimer = null;
   }, 300);
+});
+
+watch(
+  () => route.query.categoryId,
+  (nextQueryValue) => {
+    const nextId = readCategoryIdFromQuery(nextQueryValue);
+    if (nextId !== selectedCategoryId.value) {
+      selectedCategoryId.value = nextId;
+    }
+    if (nextId && typeFilter.value !== 'ALL') {
+      const cat = categoryStore.getCategoryById(nextId);
+      if (cat && cat.type !== typeFilter.value) {
+        typeFilter.value = 'ALL';
+      }
+    }
+  },
+);
+
+watch(selectedCategoryId, (nextId) => {
+  if (route.query.categoryId === undefined) return;
+  const currentQueryId = readCategoryIdFromQuery(route.query.categoryId);
+  if (currentQueryId === nextId) return;
+
+  const nextQuery = { ...route.query };
+  if (nextId) {
+    nextQuery.categoryId = nextId;
+  } else {
+    delete nextQuery.categoryId;
+  }
+  void router.replace({ query: nextQuery });
 });
 
 watch(baseQuery, () => {
@@ -457,38 +538,38 @@ onUnmounted(() => {
 
             <template v-if="typeFilter === 'ALL'">
               <optgroup
-                v-if="categoryStore.expenseCategories.length > 0"
+                v-if="expenseCategoryOptions.length > 0"
                 label="Expenses"
               >
                 <option
-                  v-for="cat in categoryStore.expenseCategories"
-                  :key="cat.id"
-                  :value="cat.id"
+                  v-for="opt in expenseCategoryOptions"
+                  :key="opt.id"
+                  :value="opt.id"
                 >
-                  {{ cat.name }}
+                  {{ opt.label }}
                 </option>
               </optgroup>
               <optgroup
-                v-if="categoryStore.incomeCategories.length > 0"
+                v-if="incomeCategoryOptions.length > 0"
                 label="Income"
               >
                 <option
-                  v-for="cat in categoryStore.incomeCategories"
-                  :key="cat.id"
-                  :value="cat.id"
+                  v-for="opt in incomeCategoryOptions"
+                  :key="opt.id"
+                  :value="opt.id"
                 >
-                  {{ cat.name }}
+                  {{ opt.label }}
                 </option>
               </optgroup>
             </template>
 
             <template v-else>
               <option
-                v-for="cat in filteredCategoryOptions"
-                :key="cat.id"
-                :value="cat.id"
+                v-for="opt in filteredCategoryOptions"
+                :key="opt.id"
+                :value="opt.id"
               >
-                {{ cat.name }}
+                {{ opt.label }}
               </option>
             </template>
           </select>
@@ -725,7 +806,7 @@ onUnmounted(() => {
 
                 <div class="flex items-center gap-1.5 text-xs text-[var(--text-muted)] mt-0.5 min-w-0">
                   <span class="flex-shrink-0 text-[var(--text-secondary)]">
-                    {{ tx.category?.name || 'Uncategorized' }}
+                    {{ formatCategoryLabel(tx.category) }}
                   </span>
                   <template v-if="tx.note">
                     <span class="flex-shrink-0">·</span>

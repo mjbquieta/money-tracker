@@ -329,6 +329,7 @@ onUnmounted(() => {
     </nav>
 
     <!-- Global Overlays -->
+    <TransactionCategoryInsightsDrawer />
     <TransactionDrawer />
     <UiSessionExpiredModal />
   </div>

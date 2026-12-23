@@ -6,11 +6,13 @@ import {
   ArrowUpRightIcon,
   BanknotesIcon,
   ChartBarIcon,
+  ChevronRightIcon,
   PlusIcon,
   ScaleIcon,
 } from '@heroicons/vue/24/outline';
 import type { CategoryBudgetSummary, Transaction } from '~/types';
 import {
+  formatCategoryLabel,
   formatCurrency,
   formatShortDate,
   getLocalTodayString,
@@ -27,6 +29,7 @@ useHead({
 const monthStore = useMonthStore();
 const transactionStore = useTransactionStore();
 const drawerStore = useTransactionDrawerStore();
+const insightsStore = useCategoryInsightsStore();
 const authStore = useAuthStore();
 
 const initialFetchPending = ref(true);
@@ -132,6 +135,21 @@ function getSafeColor(hex: string): string {
     return cleaned;
   }
   return '#94A3B8';
+}
+
+function getDeltaPillClass(deltaPercent: number): string {
+  if (deltaPercent > 0) {
+    return 'bg-coral-500/10 text-coral-600 dark:text-coral-400 border-coral-500/20';
+  }
+  if (deltaPercent < 0) {
+    return 'bg-mint-500/10 text-mint-600 dark:text-mint-400 border-mint-500/20';
+  }
+  return 'bg-[var(--bg-elevated)] text-[var(--text-muted)] border-hairline';
+}
+
+function formatCompactDelta(deltaPercent: number): string {
+  const rounded = Math.round(deltaPercent);
+  return `${rounded > 0 ? '+' : ''}${rounded}%`;
 }
 
 function formatActivityDate(dateStr: string): string {
@@ -547,27 +565,48 @@ watch(
             </span>
           </div>
 
-          <div v-if="spendingCategories.length > 0" class="space-y-3.5">
-            <div
+          <div v-if="spendingCategories.length > 0" class="-mx-2.5 space-y-1">
+            <button
               v-for="cat in spendingCategories"
               :key="cat.categoryId"
-              class="space-y-1.5"
+              type="button"
+              class="group w-full text-left px-2.5 py-2 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors duration-150 space-y-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60"
+              @click="insightsStore.open(cat.categoryId)"
             >
-              <div class="flex items-center justify-between gap-3">
+              <div class="flex items-center justify-between gap-2.5">
                 <div class="flex items-center gap-2.5 min-w-0">
                   <UiCategoryIcon :icon="cat.icon" :color="cat.color" size="sm" />
                   <span class="text-sm font-medium text-[var(--text-primary)] truncate">
                     {{ cat.name }}
                   </span>
+                  <span
+                    v-if="cat.subcategoryCount > 0"
+                    class="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-full text-[10.5px] font-medium bg-[var(--bg-canvas)] border border-hairline text-[var(--text-muted)] flex-shrink-0 tabular-nums"
+                  >
+                    {{ cat.subcategoryCount }}
+                    {{ cat.subcategoryCount === 1 ? 'sub' : 'subs' }}
+                  </span>
                 </div>
 
-                <div class="flex items-center gap-2.5 flex-shrink-0 tabular-nums">
+                <div class="flex items-center gap-2 flex-shrink-0 tabular-nums">
+                  <span
+                    v-if="cat.deltaPercent !== null"
+                    :class="[
+                      'inline-flex items-center px-1.5 py-0.5 rounded-full text-[10.5px] font-medium border',
+                      getDeltaPillClass(cat.deltaPercent),
+                    ]"
+                  >
+                    {{ formatCompactDelta(cat.deltaPercent) }}
+                  </span>
                   <span class="text-xs text-[var(--text-muted)]">
                     {{ cat.sharePercent.toFixed(1) }}%
                   </span>
                   <span class="text-sm font-medium text-[var(--text-primary)]">
                     {{ formatCurrency(cat.spent, currency) }}
                   </span>
+                  <ChevronRightIcon
+                    class="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] group-hover:translate-x-0.5 transition-all duration-150 flex-shrink-0"
+                  />
                 </div>
               </div>
 
@@ -580,7 +619,7 @@ watch(
                   }"
                 />
               </div>
-            </div>
+            </button>
           </div>
 
           <div
@@ -636,7 +675,7 @@ watch(
                     />
                   </div>
                   <p class="text-xs text-[var(--text-muted)] truncate mt-0.5">
-                    <span>{{ tx.category?.name || 'Uncategorized' }}</span>
+                    <span>{{ formatCategoryLabel(tx.category) }}</span>
                     <span class="mx-1.5">·</span>
                     <span class="tabular-nums">{{ formatActivityDate(tx.date) }}</span>
                   </p>
