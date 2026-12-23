@@ -11,6 +11,7 @@ import {
 
 const authStore = useAuthStore();
 const drawerStore = useTransactionDrawerStore();
+const insightsStore = useCategoryInsightsStore();
 const route = useRoute();
 
 const accountMenuOpen = ref(false);
@@ -60,7 +61,42 @@ function handleClickOutside(event: MouseEvent) {
 function handleKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && accountMenuOpen.value) {
     accountMenuOpen.value = false;
+    return;
   }
+
+  if (
+    event.key !== 'n' ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.shiftKey ||
+    event.isComposing
+  ) {
+    return;
+  }
+
+  const target = event.target as HTMLElement | null;
+  if (
+    target &&
+    (target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' ||
+      target.isContentEditable)
+  ) {
+    return;
+  }
+
+  if (
+    drawerStore.isOpen ||
+    insightsStore.isOpen ||
+    accountMenuOpen.value ||
+    document.querySelector('[role="dialog"]')
+  ) {
+    return;
+  }
+
+  event.preventDefault();
+  drawerStore.openNew('EXPENSE');
 }
 
 watch(
@@ -86,7 +122,7 @@ onUnmounted(() => {
   <div class="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col">
     <!-- Sticky Top Header -->
     <header
-      class="sticky top-0 z-40 h-14 md:h-[60px] bg-[var(--bg-canvas)]/85 backdrop-blur-md border-b border-hairline"
+      class="sticky top-0 z-40 h-14 md:h-[60px] bg-slate-50/85 dark:bg-obsidian-950/85 backdrop-blur-md border-b border-hairline"
     >
       <!-- Desktop Top Bar (>= md) -->
       <div

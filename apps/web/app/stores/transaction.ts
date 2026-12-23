@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import type {
   ApiError,
+  CategoryInsights,
   CreateTransactionPayload,
   CsvImportResult,
   ExportTransactionsQuery,
@@ -9,7 +10,9 @@ import type {
   TransactionListResponse,
   TransactionPagination,
   TransactionQuery,
+  TransactionSuggestion,
   TransactionTotals,
+  TransactionType,
   UpdateTransactionPayload,
 } from '~/types';
 
@@ -46,6 +49,8 @@ export const useTransactionStore = defineStore('transaction', () => {
 
   let summaryRequestId = 0;
   let listRequestId = 0;
+  let insightsRequestId = 0;
+  let suggestionsRequestId = 0;
 
   async function fetchSummary(month?: string) {
     const requestId = ++summaryRequestId;
@@ -248,6 +253,44 @@ export const useTransactionStore = defineStore('transaction', () => {
     await api.downloadCsv(`/api/v1/transactions/export${qs}`, targetName);
   }
 
+  async function fetchCategoryInsights(categoryId: string, month?: string) {
+    const requestId = ++insightsRequestId;
+    const query = buildQueryString({ month });
+
+    const { data, error: apiError } = await api.get<CategoryInsights>(
+      `/api/v1/transactions/category-insights/${encodeURIComponent(categoryId)}${query}`,
+    );
+
+    if (requestId !== insightsRequestId) {
+      return { data: null, error: null, stale: true };
+    }
+
+    if (apiError) {
+      return { data: null, error: apiError, stale: false };
+    }
+
+    return { data, error: null, stale: false };
+  }
+
+  async function fetchSuggestions(type: TransactionType) {
+    const requestId = ++suggestionsRequestId;
+    const query = buildQueryString({ type });
+
+    const { data, error: apiError } = await api.get<TransactionSuggestion[]>(
+      `/api/v1/transactions/suggestions${query}`,
+    );
+
+    if (requestId !== suggestionsRequestId) {
+      return { data: null, error: null, stale: true };
+    }
+
+    if (apiError) {
+      return { data: null, error: apiError, stale: false };
+    }
+
+    return { data: data ?? [], error: null, stale: false };
+  }
+
   return {
     summary,
     items,
@@ -259,6 +302,8 @@ export const useTransactionStore = defineStore('transaction', () => {
     mutationVersion,
     fetchSummary,
     fetchTransactions,
+    fetchCategoryInsights,
+    fetchSuggestions,
     refreshActive,
     createTransaction,
     updateTransaction,

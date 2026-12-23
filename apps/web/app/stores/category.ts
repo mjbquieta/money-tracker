@@ -26,8 +26,28 @@ export const useCategoryStore = defineStore('category', () => {
     categories.value.filter((c) => c.type === 'INCOME'),
   );
 
+  const parentExpenseCategories = computed(() =>
+    categories.value.filter((c) => c.type === 'EXPENSE' && !c.parentId),
+  );
+
+  const parentIncomeCategories = computed(() =>
+    categories.value.filter((c) => c.type === 'INCOME' && !c.parentId),
+  );
+
   function getCategoryById(id: string): Category | undefined {
     return categories.value.find((c) => c.id === id);
+  }
+
+  function getSubcategories(parentId: string): Category[] {
+    return categories.value.filter((c) => c.parentId === parentId);
+  }
+
+  function getRootCategoryId(id: string): string | null {
+    const category = getCategoryById(id);
+    if (!category) {
+      return null;
+    }
+    return category.parentId ?? category.id;
   }
 
   async function fetchCategories(type?: TransactionType) {
@@ -136,9 +156,13 @@ export const useCategoryStore = defineStore('category', () => {
     categories,
     expenseCategories,
     incomeCategories,
+    parentExpenseCategories,
+    parentIncomeCategories,
     loading,
     error,
     getCategoryById,
+    getSubcategories,
+    getRootCategoryId,
     fetchCategories,
     createCategory,
     updateCategory,

@@ -94,17 +94,25 @@ export interface BackupCodesResponse {
 }
 
 // Categories
+export interface CategoryParentSummary {
+  id: string;
+  name: string;
+}
+
 export interface CategorySummary {
   id: string;
+  parentId: string | null;
   name: string;
   type: TransactionType;
   color: string;
   icon: string;
+  parent?: CategoryParentSummary | null;
 }
 
 export interface Category {
   id: string;
   userId: string;
+  parentId: string | null;
   name: string;
   type: TransactionType;
   color: string;
@@ -118,13 +126,15 @@ export interface Category {
 export interface CreateCategoryPayload {
   name: string;
   type: TransactionType;
-  color: string;
-  icon: string;
+  parentId?: string | null;
+  color?: string;
+  icon?: string;
   monthlyLimit?: number | null;
 }
 
 export interface UpdateCategoryPayload {
   name?: string;
+  parentId?: string | null;
   color?: string;
   icon?: string;
   monthlyLimit?: number | null;
@@ -212,9 +222,60 @@ export interface CategoryBudgetSummary {
   color: string;
   icon: string;
   spent: number;
+  prevMonthSpent: number;
+  deltaPercent: number | null;
+  subcategoryCount: number;
   monthlyLimit: number | null;
   percentUsed: number | null;
   remaining: number | null;
+}
+
+export interface CategoryInsightsCategory {
+  id: string;
+  name: string;
+  type: TransactionType;
+  color: string;
+  icon: string;
+  monthlyLimit: number | null;
+}
+
+export interface CategoryInsightsTrendPoint {
+  month: string; // YYYY-MM
+  label: string;
+  spent: number;
+}
+
+export interface CategoryInsightsBreakdownItem {
+  categoryId: string;
+  name: string;
+  color: string;
+  icon: string;
+  isDirectParent: boolean;
+  spent: number;
+  sharePercent: number;
+  transactionCount: number;
+}
+
+export interface CategoryInsights {
+  category: CategoryInsightsCategory;
+  month: string; // YYYY-MM
+  totalSpent: number;
+  prevMonthSpent: number;
+  deltaPercent: number | null;
+  monthlyLimit: number | null;
+  percentUsed: number | null;
+  remaining: number | null;
+  trend: CategoryInsightsTrendPoint[];
+  breakdown: CategoryInsightsBreakdownItem[];
+  transactions: Transaction[];
+}
+
+export interface TransactionSuggestion {
+  name: string;
+  amount: number;
+  categoryId: string;
+  category: CategorySummary;
+  count: number;
 }
 
 export interface MonthlySummary {
