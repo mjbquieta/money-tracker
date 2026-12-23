@@ -416,22 +416,31 @@ const capabilities = [
       <div
         class="max-w-6xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4"
       >
-        <!-- Brand -->
-        <NuxtLink
-          to="/"
-          class="inline-flex items-center gap-2.5 group flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60 rounded-lg"
-        >
-          <img
-            src="/prospera-icon.png"
-            alt="Prospera"
-            class="w-7 h-7 rounded-lg transition-transform duration-150 group-hover:scale-105"
-          />
-          <span
-            class="text-[15px] font-semibold tracking-tight text-[var(--text-primary)]"
+        <!-- Brand + Navigation -->
+        <div class="flex items-center gap-4 sm:gap-6 min-w-0">
+          <NuxtLink
+            to="/"
+            class="inline-flex items-center gap-2.5 group flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60 rounded-lg"
           >
-            Prospera
-          </span>
-        </NuxtLink>
+            <img
+              src="/prospera-icon.png"
+              alt="Prospera"
+              class="w-7 h-7 rounded-lg transition-transform duration-150 group-hover:scale-105"
+            />
+            <span
+              class="text-[15px] font-semibold tracking-tight text-[var(--text-primary)]"
+            >
+              Prospera
+            </span>
+          </NuxtLink>
+
+          <NuxtLink
+            to="/roadmap"
+            class="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-[13px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60"
+          >
+            Roadmap
+          </NuxtLink>
+        </div>
 
         <!-- Actions: Theme Toggle + Auth-Aware CTA -->
         <div class="flex items-center gap-1.5 sm:gap-2.5 flex-shrink-0">
@@ -1193,17 +1202,26 @@ const capabilities = [
       <div
         class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5"
       >
-        <div class="inline-flex items-center gap-2">
-          <img
-            src="/prospera-icon.png"
-            alt="Prospera"
-            class="w-5 h-5 rounded-md"
-          />
-          <span
-            class="text-xs font-semibold tracking-tight text-[var(--text-primary)]"
+        <div class="inline-flex items-center gap-4">
+          <div class="inline-flex items-center gap-2">
+            <img
+              src="/prospera-icon.png"
+              alt="Prospera"
+              class="w-5 h-5 rounded-md"
+            />
+            <span
+              class="text-xs font-semibold tracking-tight text-[var(--text-primary)]"
+            >
+              Prospera
+            </span>
+          </div>
+
+          <NuxtLink
+            to="/roadmap"
+            class="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60 rounded"
           >
-            Prospera
-          </span>
+            Roadmap
+          </NuxtLink>
         </div>
 
         <p class="text-xs text-[var(--text-muted)]">
