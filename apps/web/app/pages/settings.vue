@@ -127,12 +127,14 @@ const categorySuccess = ref<string | null>(null);
 
 const categoryModalOpen = ref(false);
 const editingCategory = ref<Category | null>(null);
+const creatingSubcategoryParent = ref<Category | null>(null);
 const categorySaving = ref(false);
 const categoryModalError = ref<string | string[] | null>(null);
 const categoryNameInputRef = ref<HTMLInputElement | null>(null);
 
 const categoryForm = reactive({
   type: 'EXPENSE' as TransactionType,
+  parentId: '',
   name: '',
   color: CATEGORY_COLORS[0]!.hex,
   icon: CATEGORY_ICONS[0].key as string,
@@ -143,17 +145,55 @@ const showDeleteCategoryConfirm = ref(false);
 const categoryToDelete = ref<Category | null>(null);
 const categoryDeleting = ref(false);
 
-const sortedExpenseCategories = computed(() =>
-  [...categoryStore.expenseCategories].sort((a, b) =>
+const sortedParentExpenseCategories = computed(() =>
+  [...categoryStore.parentExpenseCategories].sort((a, b) =>
     a.name.localeCompare(b.name),
   ),
 );
 
-const sortedIncomeCategories = computed(() =>
-  [...categoryStore.incomeCategories].sort((a, b) =>
+const sortedParentIncomeCategories = computed(() =>
+  [...categoryStore.parentIncomeCategories].sort((a, b) =>
     a.name.localeCompare(b.name),
   ),
 );
+
+function getSortedSubcategories(parentId: string): Category[] {
+  return [...categoryStore.getSubcategories(parentId)].sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
+}
+
+const availableParentCategories = computed(() => {
+  const list =
+    categoryForm.type === 'EXPENSE'
+      ? categoryStore.parentExpenseCategories
+      : categoryStore.parentIncomeCategories;
+  return [...list]
+    .filter((c) => c.id !== editingCategory.value?.id)
+    .sort((a, b) => a.name.localeCompare(b.name));
+});
+
+const editingHasSubcategories = computed(() =>
+  editingCategory.value
+    ? categoryStore.getSubcategories(editingCategory.value.id).length > 0
+    : false,
+);
+
+const isParentSelectLocked = computed(() => {
+  if (!editingCategory.value) return false;
+  return editingCategory.value.isDefault || editingHasSubcategories.value;
+});
+
+const parentLockNote = computed(() => {
+  if (!editingCategory.value) return null;
+  if (editingCategory.value.isDefault) {
+    return 'Default categories must stay top-level.';
+  }
+  if (editingHasSubcategories.value) {
+    return 'Categories with active subcategories must stay top-level.';
+  }
+  return null;
+});
 
 function sanitizeDecimalInput(raw: string): string {
   let value = raw.replace(/[^0-9.]/g, '');
@@ -180,7 +220,9 @@ function openCreateCategoryModal(type: TransactionType = 'EXPENSE') {
   categoryError.value = null;
   categoryModalError.value = null;
   editingCategory.value = null;
+  creatingSubcategoryParent.value = null;
   categoryForm.type = type;
+  categoryForm.parentId = '';
   categoryForm.name = '';
   categoryForm.color =
     type === 'INCOME' ? CATEGORY_COLORS[0]!.hex : CATEGORY_COLORS[7]!.hex;
@@ -193,11 +235,32 @@ function openCreateCategoryModal(type: TransactionType = 'EXPENSE') {
   });
 }
 
+function openCreateSubcategoryModal(parent: Category) {
+  categoryError.value = null;
+  categoryModalError.value = null;
+  editingCategory.value = null;
+  creatingSubcategoryParent.value = parent;
+  categoryForm.type = parent.type;
+  categoryForm.parentId = parent.id;
+  categoryForm.name = '';
+  categoryForm.color = parent.color || CATEGORY_COLORS[0]!.hex;
+  categoryForm.icon =
+    parent.icon || (parent.type === 'INCOME' ? 'banknotes' : 'tag');
+  categoryForm.monthlyLimit = '';
+  categoryModalOpen.value = true;
+
+  nextTick(() => {
+    categoryNameInputRef.value?.focus();
+  });
+}
+
 function openEditCategoryModal(category: Category) {
   categoryError.value = null;
   categoryModalError.value = null;
+  creatingSubcategoryParent.value = null;
   editingCategory.value = category;
   categoryForm.type = category.type;
+  categoryForm.parentId = category.parentId ?? '';
   categoryForm.name = category.name;
   categoryForm.color = category.color || CATEGORY_COLORS[0]!.hex;
   categoryForm.icon = category.icon || 'tag';
@@ -216,6 +279,17 @@ function closeCategoryModal() {
   if (categorySaving.value) return;
   categoryModalOpen.value = false;
   editingCategory.value = null;
+  creatingSubcategoryParent.value = null;
+  categoryModalError.value = null;
+}
+
+function handleModalTypeChange(nextType: TransactionType) {
+  if (creatingSubcategoryParent.value || editingCategory.value) return;
+  categoryForm.type = nextType;
+  categoryForm.parentId = '';
+  if (nextType === 'INCOME') {
+    categoryForm.monthlyLimit = '';
+  }
   categoryModalError.value = null;
 }
 
@@ -229,8 +303,16 @@ async function handleSaveCategory() {
     return;
   }
 
+  const nextParentId = isParentSelectLocked.value
+    ? null
+    : categoryForm.parentId || null;
+
   let parsedLimit: number | null = null;
-  if (categoryForm.type === 'EXPENSE' && categoryForm.monthlyLimit.trim()) {
+  if (
+    categoryForm.type === 'EXPENSE' &&
+    nextParentId === null &&
+    categoryForm.monthlyLimit.trim()
+  ) {
     const num = Number(categoryForm.monthlyLimit.trim());
     if (!Number.isFinite(num) || num <= 0) {
       categoryModalError.value = 'Monthly limit must be greater than 0.';
@@ -248,8 +330,13 @@ async function handleSaveCategory() {
       name: trimmedName,
       color: categoryForm.color,
       icon: categoryForm.icon,
+      ...(!isParentSelectLocked.value ? { parentId: nextParentId } : {}),
       ...(editingCategory.value.type === 'EXPENSE'
-        ? { monthlyLimit: parsedLimit }
+        ? nextParentId !== null
+          ? editingCategory.value.monthlyLimit !== null
+            ? { monthlyLimit: null }
+            : {}
+          : { monthlyLimit: parsedLimit }
         : {}),
     };
 
@@ -274,7 +361,10 @@ async function handleSaveCategory() {
       type: categoryForm.type,
       color: categoryForm.color,
       icon: categoryForm.icon,
-      ...(categoryForm.type === 'EXPENSE' && parsedLimit !== null
+      ...(nextParentId !== null ? { parentId: nextParentId } : {}),
+      ...(categoryForm.type === 'EXPENSE' &&
+      nextParentId === null &&
+      parsedLimit !== null
         ? { monthlyLimit: parsedLimit }
         : {}),
     };
@@ -289,6 +379,7 @@ async function handleSaveCategory() {
     }
 
     categoryModalOpen.value = false;
+    creatingSubcategoryParent.value = null;
     categorySuccess.value = `Created "${trimmedName}".`;
   }
 
@@ -740,7 +831,7 @@ onUnmounted(() => {
               <span class="w-2 h-2 rounded-full bg-coral-500" />
               <h2 class="eyebrow">EXPENSE CATEGORIES</h2>
               <span class="text-xs text-[var(--text-muted)] tabular-nums">
-                {{ sortedExpenseCategories.length }}
+                {{ categoryStore.expenseCategories.length }}
               </span>
             </div>
             <button
@@ -754,7 +845,7 @@ onUnmounted(() => {
           </div>
 
           <div
-            v-if="sortedExpenseCategories.length === 0"
+            v-if="sortedParentExpenseCategories.length === 0"
             class="px-5 py-8 text-center text-xs text-[var(--text-muted)]"
           >
             No expense categories yet.
@@ -762,63 +853,121 @@ onUnmounted(() => {
 
           <div v-else class="divide-y divide-[var(--border-hairline)]">
             <div
-              v-for="category in sortedExpenseCategories"
+              v-for="category in sortedParentExpenseCategories"
               :key="category.id"
-              class="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 hover:bg-[var(--bg-elevated)]/35 transition-colors duration-150"
             >
-              <div class="flex items-center gap-3 min-w-0">
-                <UiCategoryIcon
-                  :icon="category.icon"
-                  :color="category.color"
-                  size="md"
-                />
-                <div class="min-w-0">
-                  <div class="flex items-center gap-2 flex-wrap">
-                    <span class="text-sm font-medium text-[var(--text-primary)] truncate">
-                      {{ category.name }}
-                    </span>
-                    <span
-                      v-if="category.isDefault"
-                      class="px-2 py-0.5 text-[10.5px] font-medium rounded-full bg-[var(--bg-elevated)] border border-hairline text-[var(--text-muted)]"
+              <div
+                class="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 hover:bg-[var(--bg-elevated)] transition-colors duration-150"
+              >
+                <div class="flex items-center gap-3 min-w-0">
+                  <UiCategoryIcon
+                    :icon="category.icon"
+                    :color="category.color"
+                    size="md"
+                  />
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <span class="text-sm font-medium text-[var(--text-primary)] truncate">
+                        {{ category.name }}
+                      </span>
+                      <span
+                        v-if="category.isDefault"
+                        class="px-2 py-0.5 text-[10.5px] font-medium rounded-full bg-[var(--bg-elevated)] border border-hairline text-[var(--text-muted)]"
+                      >
+                        Default
+                      </span>
+                    </div>
+                    <p
+                      v-if="category.monthlyLimit !== null"
+                      class="text-xs text-[var(--text-secondary)] tabular-nums mt-0.5"
                     >
-                      Default
-                    </span>
+                      Monthly cap:
+                      <span class="font-medium text-[var(--text-primary)]">
+                        {{ formatCurrency(category.monthlyLimit, authStore.currency) }}
+                      </span>
+                    </p>
+                    <p v-else class="text-xs text-[var(--text-muted)] mt-0.5">
+                      No monthly cap
+                    </p>
                   </div>
-                  <p
-                    v-if="category.monthlyLimit !== null"
-                    class="text-xs text-[var(--text-secondary)] tabular-nums mt-0.5"
+                </div>
+
+                <div class="flex items-center gap-1 flex-shrink-0">
+                  <button
+                    type="button"
+                    :aria-label="`Add subcategory under ${category.name}`"
+                    title="Add subcategory"
+                    class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-canvas)] border border-transparent hover:border-hairline transition-colors duration-150"
+                    @click="openCreateSubcategoryModal(category)"
                   >
-                    Monthly cap:
-                    <span class="font-medium text-[var(--text-primary)]">
-                      {{ formatCurrency(category.monthlyLimit, authStore.currency) }}
-                    </span>
-                  </p>
-                  <p v-else class="text-xs text-[var(--text-muted)] mt-0.5">
-                    No monthly cap
-                  </p>
+                    <PlusIcon class="w-3.5 h-3.5" />
+                    <span class="sm:hidden">Sub</span>
+                    <span class="hidden sm:inline">Subcategory</span>
+                  </button>
+                  <button
+                    type="button"
+                    :aria-label="`Edit ${category.name}`"
+                    title="Edit category"
+                    class="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-canvas)] transition-colors duration-150"
+                    @click="openEditCategoryModal(category)"
+                  >
+                    <PencilSquareIcon class="w-4 h-4" />
+                  </button>
+                  <button
+                    v-if="!category.isDefault"
+                    type="button"
+                    :aria-label="`Delete ${category.name}`"
+                    title="Delete category"
+                    class="p-2 rounded-lg text-[var(--text-muted)] hover:text-coral-600 dark:hover:text-coral-400 hover:bg-coral-500/10 transition-colors duration-150"
+                    @click="promptDeleteCategory(category)"
+                  >
+                    <TrashIcon class="w-4 h-4" />
+                  </button>
                 </div>
               </div>
 
-              <div class="flex items-center gap-1 flex-shrink-0">
-                <button
-                  type="button"
-                  :aria-label="`Edit ${category.name}`"
-                  title="Edit category"
-                  class="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors duration-150"
-                  @click="openEditCategoryModal(category)"
+              <div
+                v-if="getSortedSubcategories(category.id).length > 0"
+                class="ml-8 sm:ml-9 mr-4 sm:mr-5 mb-3 pl-3.5 border-l border-hairline space-y-1"
+              >
+                <div
+                  v-for="sub in getSortedSubcategories(category.id)"
+                  :key="sub.id"
+                  class="px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-3 hover:bg-[var(--bg-elevated)] transition-colors duration-150"
                 >
-                  <PencilSquareIcon class="w-4 h-4" />
-                </button>
-                <button
-                  v-if="!category.isDefault"
-                  type="button"
-                  :aria-label="`Delete ${category.name}`"
-                  title="Delete category"
-                  class="p-2 rounded-lg text-[var(--text-muted)] hover:text-coral-600 dark:hover:text-coral-400 hover:bg-coral-500/10 transition-colors duration-150"
-                  @click="promptDeleteCategory(category)"
-                >
-                  <TrashIcon class="w-4 h-4" />
-                </button>
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <UiCategoryIcon
+                      :icon="sub.icon"
+                      :color="sub.color"
+                      size="sm"
+                    />
+                    <span class="text-xs sm:text-sm font-medium text-[var(--text-primary)] truncate">
+                      {{ sub.name }}
+                    </span>
+                  </div>
+
+                  <div class="flex items-center gap-1 flex-shrink-0">
+                    <button
+                      type="button"
+                      :aria-label="`Edit ${sub.name}`"
+                      title="Edit subcategory"
+                      class="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-canvas)] transition-colors duration-150"
+                      @click="openEditCategoryModal(sub)"
+                    >
+                      <PencilSquareIcon class="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      v-if="!sub.isDefault"
+                      type="button"
+                      :aria-label="`Delete ${sub.name}`"
+                      title="Delete subcategory"
+                      class="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-coral-600 dark:hover:text-coral-400 hover:bg-coral-500/10 transition-colors duration-150"
+                      @click="promptDeleteCategory(sub)"
+                    >
+                      <TrashIcon class="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -831,7 +980,7 @@ onUnmounted(() => {
               <span class="w-2 h-2 rounded-full bg-mint-500" />
               <h2 class="eyebrow">INCOME CATEGORIES</h2>
               <span class="text-xs text-[var(--text-muted)] tabular-nums">
-                {{ sortedIncomeCategories.length }}
+                {{ categoryStore.incomeCategories.length }}
               </span>
             </div>
             <button
@@ -845,7 +994,7 @@ onUnmounted(() => {
           </div>
 
           <div
-            v-if="sortedIncomeCategories.length === 0"
+            v-if="sortedParentIncomeCategories.length === 0"
             class="px-5 py-8 text-center text-xs text-[var(--text-muted)]"
           >
             No income categories yet.
@@ -853,49 +1002,107 @@ onUnmounted(() => {
 
           <div v-else class="divide-y divide-[var(--border-hairline)]">
             <div
-              v-for="category in sortedIncomeCategories"
+              v-for="category in sortedParentIncomeCategories"
               :key="category.id"
-              class="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 hover:bg-[var(--bg-elevated)]/35 transition-colors duration-150"
             >
-              <div class="flex items-center gap-3 min-w-0">
-                <UiCategoryIcon
-                  :icon="category.icon"
-                  :color="category.color"
-                  size="md"
-                />
-                <div class="flex items-center gap-2 min-w-0 flex-wrap">
-                  <span class="text-sm font-medium text-[var(--text-primary)] truncate">
-                    {{ category.name }}
-                  </span>
-                  <span
-                    v-if="category.isDefault"
-                    class="px-2 py-0.5 text-[10.5px] font-medium rounded-full bg-[var(--bg-elevated)] border border-hairline text-[var(--text-muted)]"
+              <div
+                class="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 hover:bg-[var(--bg-elevated)] transition-colors duration-150"
+              >
+                <div class="flex items-center gap-3 min-w-0">
+                  <UiCategoryIcon
+                    :icon="category.icon"
+                    :color="category.color"
+                    size="md"
+                  />
+                  <div class="flex items-center gap-2 min-w-0 flex-wrap">
+                    <span class="text-sm font-medium text-[var(--text-primary)] truncate">
+                      {{ category.name }}
+                    </span>
+                    <span
+                      v-if="category.isDefault"
+                      class="px-2 py-0.5 text-[10.5px] font-medium rounded-full bg-[var(--bg-elevated)] border border-hairline text-[var(--text-muted)]"
+                    >
+                      Default
+                    </span>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-1 flex-shrink-0">
+                  <button
+                    type="button"
+                    :aria-label="`Add subcategory under ${category.name}`"
+                    title="Add subcategory"
+                    class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-canvas)] border border-transparent hover:border-hairline transition-colors duration-150"
+                    @click="openCreateSubcategoryModal(category)"
                   >
-                    Default
-                  </span>
+                    <PlusIcon class="w-3.5 h-3.5" />
+                    <span class="sm:hidden">Sub</span>
+                    <span class="hidden sm:inline">Subcategory</span>
+                  </button>
+                  <button
+                    type="button"
+                    :aria-label="`Edit ${category.name}`"
+                    title="Edit category"
+                    class="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-canvas)] transition-colors duration-150"
+                    @click="openEditCategoryModal(category)"
+                  >
+                    <PencilSquareIcon class="w-4 h-4" />
+                  </button>
+                  <button
+                    v-if="!category.isDefault"
+                    type="button"
+                    :aria-label="`Delete ${category.name}`"
+                    title="Delete category"
+                    class="p-2 rounded-lg text-[var(--text-muted)] hover:text-coral-600 dark:hover:text-coral-400 hover:bg-coral-500/10 transition-colors duration-150"
+                    @click="promptDeleteCategory(category)"
+                  >
+                    <TrashIcon class="w-4 h-4" />
+                  </button>
                 </div>
               </div>
 
-              <div class="flex items-center gap-1 flex-shrink-0">
-                <button
-                  type="button"
-                  :aria-label="`Edit ${category.name}`"
-                  title="Edit category"
-                  class="p-2 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors duration-150"
-                  @click="openEditCategoryModal(category)"
+              <div
+                v-if="getSortedSubcategories(category.id).length > 0"
+                class="ml-8 sm:ml-9 mr-4 sm:mr-5 mb-3 pl-3.5 border-l border-hairline space-y-1"
+              >
+                <div
+                  v-for="sub in getSortedSubcategories(category.id)"
+                  :key="sub.id"
+                  class="px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-3 hover:bg-[var(--bg-elevated)] transition-colors duration-150"
                 >
-                  <PencilSquareIcon class="w-4 h-4" />
-                </button>
-                <button
-                  v-if="!category.isDefault"
-                  type="button"
-                  :aria-label="`Delete ${category.name}`"
-                  title="Delete category"
-                  class="p-2 rounded-lg text-[var(--text-muted)] hover:text-coral-600 dark:hover:text-coral-400 hover:bg-coral-500/10 transition-colors duration-150"
-                  @click="promptDeleteCategory(category)"
-                >
-                  <TrashIcon class="w-4 h-4" />
-                </button>
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <UiCategoryIcon
+                      :icon="sub.icon"
+                      :color="sub.color"
+                      size="sm"
+                    />
+                    <span class="text-xs sm:text-sm font-medium text-[var(--text-primary)] truncate">
+                      {{ sub.name }}
+                    </span>
+                  </div>
+
+                  <div class="flex items-center gap-1 flex-shrink-0">
+                    <button
+                      type="button"
+                      :aria-label="`Edit ${sub.name}`"
+                      title="Edit subcategory"
+                      class="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-canvas)] transition-colors duration-150"
+                      @click="openEditCategoryModal(sub)"
+                    >
+                      <PencilSquareIcon class="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      v-if="!sub.isDefault"
+                      type="button"
+                      :aria-label="`Delete ${sub.name}`"
+                      title="Delete subcategory"
+                      class="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-coral-600 dark:hover:text-coral-400 hover:bg-coral-500/10 transition-colors duration-150"
+                      @click="promptDeleteCategory(sub)"
+                    >
+                      <TrashIcon class="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1243,13 +1450,21 @@ onUnmounted(() => {
                 />
                 <div>
                   <h2 class="text-sm font-semibold text-[var(--text-primary)]">
-                    {{ editingCategory ? 'Edit Category' : 'New Category' }}
+                    {{
+                      editingCategory
+                        ? 'Edit Category'
+                        : creatingSubcategoryParent
+                          ? 'New Subcategory'
+                          : 'New Category'
+                    }}
                   </h2>
                   <p class="text-xs text-[var(--text-muted)]">
                     {{
                       editingCategory
                         ? `${editingCategory.type === 'INCOME' ? 'Income' : 'Expense'} category`
-                        : 'Choose an icon, color, and optional cap'
+                        : creatingSubcategoryParent
+                          ? `${creatingSubcategoryParent.type === 'INCOME' ? 'Income' : 'Expense'} subcategory under ${creatingSubcategoryParent.name}`
+                          : 'Choose an icon, color, and optional cap'
                     }}
                   </p>
                 </div>
@@ -1265,14 +1480,14 @@ onUnmounted(() => {
               </button>
             </div>
 
-            <form class="p-5 space-y-4" @submit.prevent="handleSaveCategory">
+            <form class="p-5 space-y-4 max-h-[82vh] overflow-y-auto" @submit.prevent="handleSaveCategory">
               <UiBaseAlert
                 v-if="categoryModalError"
                 type="error"
                 :message="categoryModalError"
               />
 
-              <!-- Type Toggle (Create mode only) -->
+              <!-- Type Toggle (Create mode only; locked when opened via + Subcategory) -->
               <div
                 v-if="!editingCategory"
                 class="grid grid-cols-2 p-1 rounded-xl bg-[var(--bg-canvas)] border border-hairline"
@@ -1283,13 +1498,17 @@ onUnmounted(() => {
                   type="button"
                   role="tab"
                   :aria-selected="categoryForm.type === 'EXPENSE'"
+                  :disabled="Boolean(creatingSubcategoryParent)"
                   :class="[
                     'py-2 text-xs font-semibold rounded-lg transition-colors duration-150',
                     categoryForm.type === 'EXPENSE'
                       ? 'bg-coral-500/15 text-coral-600 dark:text-coral-400 border border-coral-500/30'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent',
+                    creatingSubcategoryParent && categoryForm.type !== 'EXPENSE'
+                      ? 'opacity-40 cursor-not-allowed'
+                      : '',
                   ]"
-                  @click="categoryForm.type = 'EXPENSE'; categoryModalError = null"
+                  @click="handleModalTypeChange('EXPENSE')"
                 >
                   Expense
                 </button>
@@ -1297,16 +1516,51 @@ onUnmounted(() => {
                   type="button"
                   role="tab"
                   :aria-selected="categoryForm.type === 'INCOME'"
+                  :disabled="Boolean(creatingSubcategoryParent)"
                   :class="[
                     'py-2 text-xs font-semibold rounded-lg transition-colors duration-150',
                     categoryForm.type === 'INCOME'
                       ? 'bg-mint-500/15 text-mint-600 dark:text-mint-400 border border-mint-500/30'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent',
+                    creatingSubcategoryParent && categoryForm.type !== 'INCOME'
+                      ? 'opacity-40 cursor-not-allowed'
+                      : '',
                   ]"
-                  @click="categoryForm.type = 'INCOME'; categoryForm.monthlyLimit = ''; categoryModalError = null"
+                  @click="handleModalTypeChange('INCOME')"
                 >
                   Income
                 </button>
+              </div>
+
+              <!-- Parent Category -->
+              <div>
+                <label
+                  for="category-modal-parent"
+                  class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
+                >
+                  Parent Category
+                </label>
+                <select
+                  id="category-modal-parent"
+                  v-model="categoryForm.parentId"
+                  :disabled="isParentSelectLocked"
+                  class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150 disabled:opacity-55 disabled:cursor-not-allowed"
+                >
+                  <option value="">None — Top-level</option>
+                  <option
+                    v-for="parent in availableParentCategories"
+                    :key="parent.id"
+                    :value="parent.id"
+                  >
+                    {{ parent.name }}
+                  </option>
+                </select>
+                <p
+                  v-if="parentLockNote"
+                  class="mt-1.5 text-[11px] text-[var(--text-muted)]"
+                >
+                  {{ parentLockNote }}
+                </p>
               </div>
 
               <!-- Name -->
@@ -1387,32 +1641,40 @@ onUnmounted(() => {
                 </div>
               </div>
 
-              <!-- Optional Monthly Limit (Expense only) -->
+              <!-- Optional Monthly Limit (Expense top-level only) -->
               <div v-if="categoryForm.type === 'EXPENSE'">
-                <label
-                  for="category-modal-limit"
-                  class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
-                >
-                  Monthly Limit
-                  <span class="text-[var(--text-muted)] font-normal">(optional)</span>
-                </label>
-                <div class="relative">
-                  <span
-                    class="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-medium text-[var(--text-muted)] select-none"
+                <template v-if="categoryForm.parentId === ''">
+                  <label
+                    for="category-modal-limit"
+                    class="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
                   >
-                    {{ currencySymbol }}
-                  </span>
-                  <input
-                    id="category-modal-limit"
-                    :value="categoryForm.monthlyLimit"
-                    type="text"
-                    inputmode="decimal"
-                    autocomplete="off"
-                    placeholder="No monthly cap"
-                    class="w-full pl-8 pr-3.5 py-2.5 text-sm tabular-nums rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
-                    @input="handleMonthlyLimitInput"
-                  />
-                </div>
+                    Monthly Limit
+                    <span class="text-[var(--text-muted)] font-normal">(optional)</span>
+                  </label>
+                  <div class="relative">
+                    <span
+                      class="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-medium text-[var(--text-muted)] select-none"
+                    >
+                      {{ currencySymbol }}
+                    </span>
+                    <input
+                      id="category-modal-limit"
+                      :value="categoryForm.monthlyLimit"
+                      type="text"
+                      inputmode="decimal"
+                      autocomplete="off"
+                      placeholder="No monthly cap"
+                      class="w-full pl-8 pr-3.5 py-2.5 text-sm tabular-nums rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150"
+                      @input="handleMonthlyLimitInput"
+                    />
+                  </div>
+                </template>
+                <p
+                  v-else
+                  class="text-xs text-[var(--text-muted)] bg-[var(--bg-canvas)] border border-hairline rounded-xl px-3.5 py-2.5"
+                >
+                  Subcategories roll up into their parent's monthly limit.
+                </p>
               </div>
 
               <div class="flex items-center justify-end gap-2.5 pt-2 border-t border-hairline">
@@ -1446,7 +1708,7 @@ onUnmounted(() => {
     <UiConfirmModal
       :show="showDeleteCategoryConfirm"
       title="Delete Category"
-      :message="`Are you sure you want to delete '${categoryToDelete?.name}'? Categories referenced by existing transactions or recurring rules cannot be deleted.`"
+      :message="`Are you sure you want to delete '${categoryToDelete?.name}'? Categories with active subcategories, transactions, or recurring rules cannot be deleted.`"
       confirm-text="Delete"
       variant="danger"
       :loading="categoryDeleting"
