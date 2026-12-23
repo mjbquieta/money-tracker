@@ -14,6 +14,7 @@ import {
 } from '~/utils/format';
 
 const drawerStore = useTransactionDrawerStore();
+const insightsStore = useCategoryInsightsStore();
 const transactionStore = useTransactionStore();
 const categoryStore = useCategoryStore();
 const monthStore = useMonthStore();
@@ -262,7 +263,9 @@ watch(
     if (!import.meta.client) return;
 
     if (!open) {
-      document.body.style.overflow = '';
+      if (!insightsStore.isOpen) {
+        document.body.style.overflow = '';
+      }
       showDeleteConfirm.value = false;
       suggestions.value = [];
       categoryPickerRef.value?.closeInlineForms();
@@ -315,7 +318,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown);
-  if (import.meta.client) {
+  if (import.meta.client && !insightsStore.isOpen) {
     document.body.style.overflow = '';
   }
 });

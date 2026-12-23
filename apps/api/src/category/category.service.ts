@@ -501,9 +501,29 @@ export class CategoryService {
         };
       }
 
+      let nextParentId = existing.parentId;
+      if (nextParentId !== null) {
+        const parent = await this.prisma.category.findFirst({
+          where: {
+            id: nextParentId,
+            userId,
+            deletedAt: null,
+          },
+        });
+
+        if (!parent || parent.type !== type || parent.parentId !== null) {
+          nextParentId = null;
+        }
+      }
+
       const restored = await this.prisma.category.update({
         where: { id: existing.id },
-        data: { deletedAt: null },
+        data: {
+          deletedAt: null,
+          ...(nextParentId !== existing.parentId
+            ? { parentId: nextParentId }
+            : {}),
+        },
       });
 
       return {

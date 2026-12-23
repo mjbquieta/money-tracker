@@ -209,6 +209,8 @@ watch(
   },
 );
 
+watch(selectedParentId, () => cancelInlineSubcategory());
+
 defineExpose({
   hasOpenInlineForm,
   closeInlineForms,

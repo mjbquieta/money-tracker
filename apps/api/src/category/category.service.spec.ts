@@ -529,6 +529,133 @@ describe('CategoryService', () => {
       });
     });
 
+    it('preserves parentId when restoring a soft-deleted child whose parent is still active and top-level', async () => {
+      prisma.category.findFirst
+        .mockResolvedValueOnce(
+          createTestCategory({
+            id: 'cat-child-deleted',
+            userId,
+            parentId: 'cat-parent',
+            name: 'Coffee',
+            type: 'EXPENSE',
+            deletedAt: new Date(),
+          }),
+        )
+        .mockResolvedValueOnce(
+          createTestCategory({
+            id: 'cat-parent',
+            userId,
+            parentId: null,
+            name: 'Food',
+            type: 'EXPENSE',
+            deletedAt: null,
+          }),
+        );
+      prisma.category.update.mockResolvedValue(
+        createTestCategory({
+          id: 'cat-child-deleted',
+          userId,
+          parentId: 'cat-parent',
+          name: 'Coffee',
+          type: 'EXPENSE',
+          deletedAt: null,
+        }),
+      );
+
+      const res = await service.findOrCreateByName(userId, 'Coffee', 'EXPENSE');
+
+      expect(res.created).toBe(true);
+      expect(res.category.parentId).toBe('cat-parent');
+      expect(prisma.category.findFirst).toHaveBeenNthCalledWith(2, {
+        where: {
+          id: 'cat-parent',
+          userId,
+          deletedAt: null,
+        },
+      });
+      expect(prisma.category.update).toHaveBeenCalledWith({
+        where: { id: 'cat-child-deleted' },
+        data: { deletedAt: null },
+      });
+    });
+
+    it('clears parentId to null when restoring a soft-deleted child whose parent was soft-deleted', async () => {
+      prisma.category.findFirst
+        .mockResolvedValueOnce(
+          createTestCategory({
+            id: 'cat-child-deleted',
+            userId,
+            parentId: 'cat-parent-deleted',
+            name: 'Coffee',
+            type: 'EXPENSE',
+            deletedAt: new Date(),
+          }),
+        )
+        .mockResolvedValueOnce(null);
+      prisma.category.update.mockResolvedValue(
+        createTestCategory({
+          id: 'cat-child-deleted',
+          userId,
+          parentId: null,
+          name: 'Coffee',
+          type: 'EXPENSE',
+          deletedAt: null,
+        }),
+      );
+
+      const res = await service.findOrCreateByName(userId, 'Coffee', 'EXPENSE');
+
+      expect(res.created).toBe(true);
+      expect(res.category.parentId).toBeNull();
+      expect(prisma.category.update).toHaveBeenCalledWith({
+        where: { id: 'cat-child-deleted' },
+        data: { deletedAt: null, parentId: null },
+      });
+    });
+
+    it('clears parentId to null when restoring a soft-deleted child whose parent was demoted to a subcategory', async () => {
+      prisma.category.findFirst
+        .mockResolvedValueOnce(
+          createTestCategory({
+            id: 'cat-child-deleted',
+            userId,
+            parentId: 'cat-parent-demoted',
+            name: 'Coffee',
+            type: 'EXPENSE',
+            deletedAt: new Date(),
+          }),
+        )
+        .mockResolvedValueOnce(
+          createTestCategory({
+            id: 'cat-parent-demoted',
+            userId,
+            parentId: 'cat-grandparent',
+            name: 'Dining',
+            type: 'EXPENSE',
+            deletedAt: null,
+          }),
+        );
+      prisma.category.update.mockResolvedValue(
+        createTestCategory({
+          id: 'cat-child-deleted',
+          userId,
+          parentId: null,
+          name: 'Coffee',
+          type: 'EXPENSE',
+          deletedAt: null,
+        }),
+      );
+
+      const res = await service.findOrCreateByName(userId, 'Coffee', 'EXPENSE');
+
+      expect(res.created).toBe(true);
+      expect(res.category.parentId).toBeNull();
+      expect(prisma.category.update).toHaveBeenCalledWith({
+        where: { id: 'cat-child-deleted' },
+        data: { deletedAt: null, parentId: null },
+      });
+    });
+
     it('creates a new category when missing with created=true', async () => {
       prisma.category.findFirst.mockResolvedValue(null);
       prisma.category.create.mockResolvedValue(
