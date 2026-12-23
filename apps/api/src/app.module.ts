@@ -11,6 +11,7 @@ import { CategoryModule } from './category/category.module';
 import { RecurringModule } from './recurring/recurring.module';
 import { TransactionModule } from './transaction/transaction.module';
 import { MailModule } from './mail/mail.module';
+import { RoadmapModule } from './roadmap/roadmap.module';
 
 @Module({
   imports: [
@@ -47,6 +48,7 @@ import { MailModule } from './mail/mail.module';
     RecurringModule,
     TransactionModule,
     MailModule,
+    RoadmapModule,
   ],
   providers: [
     {
