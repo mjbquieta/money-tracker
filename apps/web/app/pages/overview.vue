@@ -38,12 +38,12 @@ const authStore = useAuthStore();
 const initialFetchPending = ref(true);
 
 const CHART_TYPE_STORAGE_KEY = 'prospera.overview.cashflowChartType';
-const cashflowChartType = ref<CashflowChartType>('bar');
+const cashflowChartType = ref<CashflowChartType>('pie');
 
 const chartViewOptions: Array<{ value: CashflowChartType; label: string }> = [
+  { value: 'pie', label: 'Pie' },
   { value: 'bar', label: 'Bar' },
   { value: 'line', label: 'Line' },
-  { value: 'pie', label: 'Pie' },
 ];
 
 function setCashflowChartType(type: CashflowChartType) {

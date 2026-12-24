@@ -43,7 +43,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   currency: 'USD',
-  chartType: 'bar',
+  chartType: 'pie',
   income: undefined,
   expenses: undefined,
 });
