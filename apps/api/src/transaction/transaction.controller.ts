@@ -22,6 +22,7 @@ import {
   CreateTransactionDto,
   ExportTransactionsQueryDto,
   ImportTransactionsDto,
+  SuggestionsQueryDto,
   SummaryQueryDto,
   TransactionQueryDto,
   UpdateTransactionDto,
@@ -53,6 +54,36 @@ export class TransactionController {
   ) {
     const localToday = resolveLocalToday(timezone);
     return this.transactionService.getSummary(userId, query.month, localToday);
+  }
+
+  @Get('suggestions')
+  getSuggestions(
+    @CurrentUser('id') userId: string,
+    @Query() query: SuggestionsQueryDto,
+    @ClientTimezone() timezone?: string,
+  ) {
+    const localToday = resolveLocalToday(timezone);
+    return this.transactionService.getSuggestions(
+      userId,
+      query.type,
+      localToday,
+    );
+  }
+
+  @Get('category-insights/:categoryId')
+  getCategoryInsights(
+    @CurrentUser('id') userId: string,
+    @Param('categoryId') categoryId: string,
+    @Query() query: SummaryQueryDto,
+    @ClientTimezone() timezone?: string,
+  ) {
+    const localToday = resolveLocalToday(timezone);
+    return this.transactionService.getCategoryInsights(
+      userId,
+      categoryId,
+      query.month,
+      localToday,
+    );
   }
 
   @Get('export')

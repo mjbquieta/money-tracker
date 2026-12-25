@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia';
+import { useRoadmapStore } from '~/stores/roadmap';
 import type {
   User,
   LoginPayload,
@@ -57,6 +58,7 @@ export const useAuthStore = defineStore('auth', () => {
     if (import.meta.client) {
       localStorage.removeItem('user');
     }
+    useRoadmapStore().clearUserState();
   }
 
   async function login(payload: LoginPayload) {

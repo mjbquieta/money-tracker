@@ -36,6 +36,13 @@ const CATEGORY_SUMMARY_SELECT = {
   type: true,
   color: true,
   icon: true,
+  parentId: true,
+  parent: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
 } as const;
 
 export interface RecurringRuleCategorySummary {
@@ -44,6 +51,8 @@ export interface RecurringRuleCategorySummary {
   type: TransactionType;
   color: string;
   icon: string;
+  parentId: string | null;
+  parent?: { id: string; name: string } | null;
 }
 
 export interface RecurringRuleResponse {
@@ -98,6 +107,13 @@ export class RecurringService {
               type: rule.category.type,
               color: rule.category.color,
               icon: rule.category.icon,
+              parentId: rule.category.parentId ?? null,
+              parent: rule.category.parent
+                ? {
+                    id: rule.category.parent.id,
+                    name: rule.category.parent.name,
+                  }
+                : null,
             },
           }
         : {}),

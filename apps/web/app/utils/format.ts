@@ -172,6 +172,15 @@ export function formatMonthLabel(monthStr: string): string {
   return `${TITLE_MONTHS[monthIdx]} ${year}`;
 }
 
+export function formatCategoryLabel(
+  cat?: { name: string; parent?: { id: string; name: string } | null } | null,
+): string {
+  if (!cat) {
+    return 'Uncategorized';
+  }
+  return cat.parent ? `${cat.parent.name} › ${cat.name}` : cat.name;
+}
+
 export interface CategoryIconOption {
   key: CategoryIconKey;
   label: string;

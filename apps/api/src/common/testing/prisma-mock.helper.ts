@@ -49,6 +49,8 @@ export function createMockPrismaService(): MockPrismaService {
     recurringRule: createMockModel(),
     refreshToken: createMockModel(),
     twoFactorBackupCode: createMockModel(),
+    featureRequest: createMockModel(),
+    featureVote: createMockModel(),
     $transaction: jest.fn(),
     $connect: jest.fn(),
     $disconnect: jest.fn(),

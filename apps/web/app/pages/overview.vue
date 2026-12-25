@@ -3,14 +3,19 @@ import {
   ArrowDownRightIcon,
   ArrowPathIcon,
   ArrowRightIcon,
+  ArrowTrendingUpIcon,
   ArrowUpRightIcon,
   BanknotesIcon,
   ChartBarIcon,
+  ChartPieIcon,
+  ChevronRightIcon,
   PlusIcon,
   ScaleIcon,
 } from '@heroicons/vue/24/outline';
+import type { CashflowChartType } from '~/components/charts/CashflowTrendChart.vue';
 import type { CategoryBudgetSummary, Transaction } from '~/types';
 import {
+  formatCategoryLabel,
   formatCurrency,
   formatShortDate,
   getLocalTodayString,
@@ -27,9 +32,30 @@ useHead({
 const monthStore = useMonthStore();
 const transactionStore = useTransactionStore();
 const drawerStore = useTransactionDrawerStore();
+const insightsStore = useCategoryInsightsStore();
 const authStore = useAuthStore();
 
 const initialFetchPending = ref(true);
+
+const CHART_TYPE_STORAGE_KEY = 'prospera.overview.cashflowChartType';
+const cashflowChartType = ref<CashflowChartType>('pie');
+
+const chartViewOptions: Array<{ value: CashflowChartType; label: string }> = [
+  { value: 'pie', label: 'Pie' },
+  { value: 'bar', label: 'Bar' },
+  { value: 'line', label: 'Line' },
+];
+
+function setCashflowChartType(type: CashflowChartType) {
+  cashflowChartType.value = type;
+  if (import.meta.client) {
+    try {
+      localStorage.setItem(CHART_TYPE_STORAGE_KEY, type);
+    } catch {
+      // Ignore storage errors (private mode / quota)
+    }
+  }
+}
 
 const currency = computed(() => authStore.currency || 'USD');
 const summary = computed(() => {
@@ -85,6 +111,17 @@ const heroEyebrow = computed(() => {
   return `${monthName} NET CASH FLOW`;
 });
 
+const chartEyebrow = computed(() => {
+  if (cashflowChartType.value !== 'pie') {
+    return '6-MONTH CASHFLOW';
+  }
+  const monthStr = summary.value?.month || monthStore.currentMonth;
+  const [, monthPart] = monthStr.split('-');
+  const monthIndex = Number(monthPart) - 1;
+  const monthName = LONG_MONTHS[monthIndex] ?? monthStr.toUpperCase();
+  return `${monthName} CASHFLOW SPLIT`;
+});
+
 const emptyStateEyebrow = computed(() => {
   const [yearStr, monthPart] = monthStore.currentMonth.split('-');
   const monthIndex = Number(monthPart) - 1;
@@ -134,6 +171,21 @@ function getSafeColor(hex: string): string {
   return '#94A3B8';
 }
 
+function getDeltaPillClass(deltaPercent: number): string {
+  if (deltaPercent > 0) {
+    return 'bg-coral-500/10 text-coral-600 dark:text-coral-400 border-coral-500/20';
+  }
+  if (deltaPercent < 0) {
+    return 'bg-mint-500/10 text-mint-600 dark:text-mint-400 border-mint-500/20';
+  }
+  return 'bg-[var(--bg-elevated)] text-[var(--text-muted)] border-hairline';
+}
+
+function formatCompactDelta(deltaPercent: number): string {
+  const rounded = Math.round(deltaPercent);
+  return `${rounded > 0 ? '+' : ''}${rounded}%`;
+}
+
 function formatActivityDate(dateStr: string): string {
   const todayStr = getLocalTodayString();
   if (dateStr === todayStr) return 'Today';
@@ -166,6 +218,14 @@ async function loadSummary(month: string) {
 }
 
 onMounted(() => {
+  try {
+    const saved = localStorage.getItem(CHART_TYPE_STORAGE_KEY);
+    if (saved === 'bar' || saved === 'line' || saved === 'pie') {
+      cashflowChartType.value = saved;
+    }
+  } catch {
+    // Ignore storage errors
+  }
   loadSummary(monthStore.currentMonth);
 });
 
@@ -272,7 +332,7 @@ watch(
           No transactions in {{ monthStore.label }}
         </h1>
         <p class="mt-2 text-sm text-[var(--text-secondary)] leading-relaxed">
-          Log income or expenses as they happen — your cashflow summary, category breakdown, and 6-month trend update automatically.
+          Log income or expenses as they happen, and your cashflow summary, category breakdown, and 6-month trend update automatically.
         </p>
 
         <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
@@ -385,19 +445,61 @@ watch(
             </div>
           </div>
 
-          <!-- 6-Month Cashflow Chart -->
+          <!-- Cashflow Chart (Bar / Line / Pie) -->
           <div class="pt-4 border-t border-hairline space-y-3">
-            <div class="flex items-center justify-between gap-3">
-              <span class="eyebrow">6-MONTH CASHFLOW</span>
-              <div class="flex items-center gap-3.5 text-[11px] text-[var(--text-secondary)]">
-                <span class="inline-flex items-center gap-1.5">
-                  <span class="w-2 h-2 rounded-full bg-[#34D399]" />
-                  <span>Income</span>
-                </span>
-                <span class="inline-flex items-center gap-1.5">
-                  <span class="w-2 h-2 rounded-full bg-[#FB7185]" />
-                  <span>Expenses</span>
-                </span>
+            <div class="flex flex-wrap items-center justify-between gap-2.5">
+              <span class="eyebrow">{{ chartEyebrow }}</span>
+
+              <div class="flex items-center gap-3">
+                <div
+                  v-if="cashflowChartType !== 'pie'"
+                  class="hidden sm:flex items-center gap-3 text-[11px] text-[var(--text-secondary)]"
+                >
+                  <span class="inline-flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-[#34D399]" />
+                    <span>Income</span>
+                  </span>
+                  <span class="inline-flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-[#FB7185]" />
+                    <span>Expenses</span>
+                  </span>
+                </div>
+
+                <!-- Segmented Chart Switcher -->
+                <div
+                  role="group"
+                  aria-label="Cashflow chart view"
+                  class="inline-flex items-center p-0.5 rounded-lg bg-[var(--bg-elevated)] border border-hairline"
+                >
+                  <button
+                    v-for="option in chartViewOptions"
+                    :key="option.value"
+                    type="button"
+                    :aria-pressed="cashflowChartType === option.value"
+                    :title="`${option.label} chart`"
+                    :class="[
+                      'inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60',
+                      cashflowChartType === option.value
+                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-sm'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+                    ]"
+                    @click="setCashflowChartType(option.value)"
+                  >
+                    <ChartBarIcon
+                      v-if="option.value === 'bar'"
+                      class="w-3.5 h-3.5 shrink-0"
+                    />
+                    <ArrowTrendingUpIcon
+                      v-else-if="option.value === 'line'"
+                      class="w-3.5 h-3.5 shrink-0"
+                    />
+                    <ChartPieIcon
+                      v-else
+                      class="w-3.5 h-3.5 shrink-0"
+                    />
+                    <span>{{ option.label }}</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -406,10 +508,13 @@ watch(
                 :trend="summary.trend"
                 :selected-month="summary.month"
                 :currency="currency"
+                :chart-type="cashflowChartType"
+                :income="summary.income"
+                :expenses="summary.expenses"
               />
               <template #fallback>
                 <div
-                  class="w-full h-[196px] sm:h-[216px] rounded-xl bg-[var(--bg-elevated)]/60 animate-pulse"
+                  class="w-full h-[196px] sm:h-[216px] rounded-xl bg-[var(--bg-elevated)] animate-pulse"
                 />
               </template>
             </ClientOnly>
@@ -547,27 +652,48 @@ watch(
             </span>
           </div>
 
-          <div v-if="spendingCategories.length > 0" class="space-y-3.5">
-            <div
+          <div v-if="spendingCategories.length > 0" class="-mx-2.5 space-y-1">
+            <button
               v-for="cat in spendingCategories"
               :key="cat.categoryId"
-              class="space-y-1.5"
+              type="button"
+              class="group w-full text-left px-2.5 py-2 rounded-xl hover:bg-[var(--bg-elevated)] transition-colors duration-150 space-y-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60"
+              @click="insightsStore.open(cat.categoryId)"
             >
-              <div class="flex items-center justify-between gap-3">
+              <div class="flex items-center justify-between gap-2.5">
                 <div class="flex items-center gap-2.5 min-w-0">
                   <UiCategoryIcon :icon="cat.icon" :color="cat.color" size="sm" />
                   <span class="text-sm font-medium text-[var(--text-primary)] truncate">
                     {{ cat.name }}
                   </span>
+                  <span
+                    v-if="cat.subcategoryCount > 0"
+                    class="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-full text-[10.5px] font-medium bg-[var(--bg-canvas)] border border-hairline text-[var(--text-muted)] flex-shrink-0 tabular-nums"
+                  >
+                    {{ cat.subcategoryCount }}
+                    {{ cat.subcategoryCount === 1 ? 'sub' : 'subs' }}
+                  </span>
                 </div>
 
-                <div class="flex items-center gap-2.5 flex-shrink-0 tabular-nums">
+                <div class="flex items-center gap-2 flex-shrink-0 tabular-nums">
+                  <span
+                    v-if="cat.deltaPercent !== null"
+                    :class="[
+                      'inline-flex items-center px-1.5 py-0.5 rounded-full text-[10.5px] font-medium border',
+                      getDeltaPillClass(cat.deltaPercent),
+                    ]"
+                  >
+                    {{ formatCompactDelta(cat.deltaPercent) }}
+                  </span>
                   <span class="text-xs text-[var(--text-muted)]">
                     {{ cat.sharePercent.toFixed(1) }}%
                   </span>
                   <span class="text-sm font-medium text-[var(--text-primary)]">
                     {{ formatCurrency(cat.spent, currency) }}
                   </span>
+                  <ChevronRightIcon
+                    class="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] group-hover:translate-x-0.5 transition-all duration-150 flex-shrink-0"
+                  />
                 </div>
               </div>
 
@@ -580,7 +706,7 @@ watch(
                   }"
                 />
               </div>
-            </div>
+            </button>
           </div>
 
           <div
@@ -636,7 +762,7 @@ watch(
                     />
                   </div>
                   <p class="text-xs text-[var(--text-muted)] truncate mt-0.5">
-                    <span>{{ tx.category?.name || 'Uncategorized' }}</span>
+                    <span>{{ formatCategoryLabel(tx.category) }}</span>
                     <span class="mx-1.5">·</span>
                     <span class="tabular-nums">{{ formatActivityDate(tx.date) }}</span>
                   </p>

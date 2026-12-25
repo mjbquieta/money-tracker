@@ -156,6 +156,7 @@ describe('CategoryService', () => {
       expect(prisma.category.create).toHaveBeenCalledWith({
         data: {
           userId,
+          parentId: null,
           name: 'Coffee',
           type: 'EXPENSE',
           color: '#F59E0B',
@@ -450,6 +451,7 @@ describe('CategoryService', () => {
       );
       prisma.transaction.count.mockResolvedValue(0);
       prisma.recurringRule.count.mockResolvedValue(0);
+      prisma.category.count.mockResolvedValue(0);
       prisma.category.update.mockResolvedValue(
         createTestCategory({ id: 'cat-1', deletedAt: new Date() }),
       );
@@ -524,6 +526,133 @@ describe('CategoryService', () => {
       expect(prisma.category.update).toHaveBeenCalledWith({
         where: { id: 'cat-deleted' },
         data: { deletedAt: null },
+      });
+    });
+
+    it('preserves parentId when restoring a soft-deleted child whose parent is still active and top-level', async () => {
+      prisma.category.findFirst
+        .mockResolvedValueOnce(
+          createTestCategory({
+            id: 'cat-child-deleted',
+            userId,
+            parentId: 'cat-parent',
+            name: 'Coffee',
+            type: 'EXPENSE',
+            deletedAt: new Date(),
+          }),
+        )
+        .mockResolvedValueOnce(
+          createTestCategory({
+            id: 'cat-parent',
+            userId,
+            parentId: null,
+            name: 'Food',
+            type: 'EXPENSE',
+            deletedAt: null,
+          }),
+        );
+      prisma.category.update.mockResolvedValue(
+        createTestCategory({
+          id: 'cat-child-deleted',
+          userId,
+          parentId: 'cat-parent',
+          name: 'Coffee',
+          type: 'EXPENSE',
+          deletedAt: null,
+        }),
+      );
+
+      const res = await service.findOrCreateByName(userId, 'Coffee', 'EXPENSE');
+
+      expect(res.created).toBe(true);
+      expect(res.category.parentId).toBe('cat-parent');
+      expect(prisma.category.findFirst).toHaveBeenNthCalledWith(2, {
+        where: {
+          id: 'cat-parent',
+          userId,
+          deletedAt: null,
+        },
+      });
+      expect(prisma.category.update).toHaveBeenCalledWith({
+        where: { id: 'cat-child-deleted' },
+        data: { deletedAt: null },
+      });
+    });
+
+    it('clears parentId to null when restoring a soft-deleted child whose parent was soft-deleted', async () => {
+      prisma.category.findFirst
+        .mockResolvedValueOnce(
+          createTestCategory({
+            id: 'cat-child-deleted',
+            userId,
+            parentId: 'cat-parent-deleted',
+            name: 'Coffee',
+            type: 'EXPENSE',
+            deletedAt: new Date(),
+          }),
+        )
+        .mockResolvedValueOnce(null);
+      prisma.category.update.mockResolvedValue(
+        createTestCategory({
+          id: 'cat-child-deleted',
+          userId,
+          parentId: null,
+          name: 'Coffee',
+          type: 'EXPENSE',
+          deletedAt: null,
+        }),
+      );
+
+      const res = await service.findOrCreateByName(userId, 'Coffee', 'EXPENSE');
+
+      expect(res.created).toBe(true);
+      expect(res.category.parentId).toBeNull();
+      expect(prisma.category.update).toHaveBeenCalledWith({
+        where: { id: 'cat-child-deleted' },
+        data: { deletedAt: null, parentId: null },
+      });
+    });
+
+    it('clears parentId to null when restoring a soft-deleted child whose parent was demoted to a subcategory', async () => {
+      prisma.category.findFirst
+        .mockResolvedValueOnce(
+          createTestCategory({
+            id: 'cat-child-deleted',
+            userId,
+            parentId: 'cat-parent-demoted',
+            name: 'Coffee',
+            type: 'EXPENSE',
+            deletedAt: new Date(),
+          }),
+        )
+        .mockResolvedValueOnce(
+          createTestCategory({
+            id: 'cat-parent-demoted',
+            userId,
+            parentId: 'cat-grandparent',
+            name: 'Dining',
+            type: 'EXPENSE',
+            deletedAt: null,
+          }),
+        );
+      prisma.category.update.mockResolvedValue(
+        createTestCategory({
+          id: 'cat-child-deleted',
+          userId,
+          parentId: null,
+          name: 'Coffee',
+          type: 'EXPENSE',
+          deletedAt: null,
+        }),
+      );
+
+      const res = await service.findOrCreateByName(userId, 'Coffee', 'EXPENSE');
+
+      expect(res.created).toBe(true);
+      expect(res.category.parentId).toBeNull();
+      expect(prisma.category.update).toHaveBeenCalledWith({
+        where: { id: 'cat-child-deleted' },
+        data: { deletedAt: null, parentId: null },
       });
     });
 
@@ -611,9 +740,9 @@ describe('CategoryService', () => {
         icon: 'home',
         monthlyLimit: 10000000000,
       });
-      expect(
-        (await validate(overflowCreate)).map((e) => e.property),
-      ).toContain('monthlyLimit');
+      expect((await validate(overflowCreate)).map((e) => e.property)).toContain(
+        'monthlyLimit',
+      );
 
       const tooManyDecimalsUpdate = plainToInstance(UpdateCategoryDto, {
         monthlyLimit: 49.999,
@@ -625,9 +754,448 @@ describe('CategoryService', () => {
       const overflowUpdate = plainToInstance(UpdateCategoryDto, {
         monthlyLimit: 10000000000,
       });
+      expect((await validate(overflowUpdate)).map((e) => e.property)).toContain(
+        'monthlyLimit',
+      );
+    });
+
+    it('allows omitting color and icon on CreateCategoryDto only when parentId is set', async () => {
+      const subDto = plainToInstance(CreateCategoryDto, {
+        name: 'Gasoline',
+        type: 'EXPENSE',
+        parentId: '22222222-2222-4222-8222-222222222222',
+      });
+      expect(await validate(subDto)).toHaveLength(0);
+
+      const subInvalidColorDto = plainToInstance(CreateCategoryDto, {
+        name: 'Gasoline',
+        type: 'EXPENSE',
+        parentId: '22222222-2222-4222-8222-222222222222',
+        color: 'not-hex',
+      });
       expect(
-        (await validate(overflowUpdate)).map((e) => e.property),
-      ).toContain('monthlyLimit');
+        (await validate(subInvalidColorDto)).map((e) => e.property),
+      ).toContain('color');
+
+      const topLevelMissingColorIcon = plainToInstance(CreateCategoryDto, {
+        name: 'Transport',
+        type: 'EXPENSE',
+      });
+      expect(
+        (await validate(topLevelMissingColorIcon)).map((e) => e.property),
+      ).toEqual(expect.arrayContaining(['color', 'icon']));
+
+      const invalidParentId = plainToInstance(CreateCategoryDto, {
+        name: 'Gasoline',
+        type: 'EXPENSE',
+        parentId: 'not-a-uuid',
+      });
+      expect(
+        (await validate(invalidParentId)).map((e) => e.property),
+      ).toContain('parentId');
+    });
+
+    it('allows null or UUID parentId on UpdateCategoryDto and rejects invalid UUID', async () => {
+      const promoteDto = plainToInstance(UpdateCategoryDto, {
+        parentId: null,
+      });
+      expect(promoteDto.parentId).toBeNull();
+      expect(await validate(promoteDto)).toHaveLength(0);
+
+      const moveDto = plainToInstance(UpdateCategoryDto, {
+        parentId: '22222222-2222-4222-8222-222222222222',
+      });
+      expect(await validate(moveDto)).toHaveLength(0);
+
+      const invalidDto = plainToInstance(UpdateCategoryDto, {
+        parentId: 'bad-uuid',
+      });
+      expect((await validate(invalidDto)).map((e) => e.property)).toContain(
+        'parentId',
+      );
+    });
+  });
+
+  describe('subcategories (parentId)', () => {
+    it('creates a subcategory inheriting parent color and icon when omitted', async () => {
+      prisma.category.findFirst.mockResolvedValue(
+        createTestCategory({
+          id: 'parent-1',
+          userId,
+          type: 'EXPENSE',
+          color: '#38BDF8',
+          icon: 'car',
+          parentId: null,
+        }),
+      );
+      prisma.category.findUnique.mockResolvedValue(null);
+      prisma.category.create.mockImplementation(
+        ({ data }: { data: Record<string, unknown> }) =>
+          Promise.resolve(createTestCategory({ ...data })),
+      );
+
+      const created = await service.create(userId, {
+        name: 'Gasoline',
+        type: 'EXPENSE',
+        parentId: 'parent-1',
+      });
+
+      expect(created.parentId).toBe('parent-1');
+      expect(created.color).toBe('#38BDF8');
+      expect(created.icon).toBe('car');
+    });
+
+    it('preserves explicit color and icon when provided on subcategory creation', async () => {
+      prisma.category.findFirst.mockResolvedValue(
+        createTestCategory({
+          id: 'parent-1',
+          userId,
+          type: 'EXPENSE',
+          color: '#38BDF8',
+          icon: 'car',
+          parentId: null,
+        }),
+      );
+      prisma.category.findUnique.mockResolvedValue(null);
+      prisma.category.create.mockImplementation(
+        ({ data }: { data: Record<string, unknown> }) =>
+          Promise.resolve(createTestCategory({ ...data })),
+      );
+
+      const created = await service.create(userId, {
+        name: 'Toll',
+        type: 'EXPENSE',
+        parentId: 'parent-1',
+        color: '#F59E0B',
+        icon: 'bolt',
+      });
+
+      expect(created.parentId).toBe('parent-1');
+      expect(created.color).toBe('#F59E0B');
+      expect(created.icon).toBe('bolt');
+    });
+
+    it('restores a soft-deleted category with updated parentId and inherited parent color/icon', async () => {
+      prisma.category.findFirst.mockResolvedValue(
+        createTestCategory({
+          id: 'parent-1',
+          userId,
+          type: 'EXPENSE',
+          color: '#38BDF8',
+          icon: 'car',
+          parentId: null,
+        }),
+      );
+      prisma.category.findUnique.mockResolvedValue(
+        createTestCategory({
+          id: 'sub-old',
+          userId,
+          name: 'Gasoline',
+          type: 'EXPENSE',
+          parentId: null,
+          deletedAt: new Date(),
+        }),
+      );
+      prisma.category.update.mockImplementation(
+        ({ data }: { data: Record<string, unknown> }) =>
+          Promise.resolve(
+            createTestCategory({
+              id: 'sub-old',
+              userId,
+              type: 'EXPENSE',
+              ...data,
+            }),
+          ),
+      );
+
+      const restored = await service.create(userId, {
+        name: 'Gasoline',
+        type: 'EXPENSE',
+        parentId: 'parent-1',
+      });
+
+      expect(prisma.category.update).toHaveBeenCalledWith({
+        where: { id: 'sub-old' },
+        data: {
+          name: 'Gasoline',
+          parentId: 'parent-1',
+          color: '#38BDF8',
+          icon: 'car',
+          monthlyLimit: null,
+          deletedAt: null,
+        },
+      });
+      expect(restored.parentId).toBe('parent-1');
+    });
+
+    it('rejects missing parent, 2-level nesting, and cross-type parent with BadRequestException', async () => {
+      prisma.category.findFirst.mockResolvedValueOnce(null);
+      await expect(
+        service.create(userId, {
+          name: 'Gasoline',
+          type: 'EXPENSE',
+          parentId: 'missing-parent',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      prisma.category.findFirst.mockResolvedValueOnce(
+        createTestCategory({
+          id: 'child-1',
+          userId,
+          type: 'EXPENSE',
+          parentId: 'parent-1',
+        }),
+      );
+      await expect(
+        service.create(userId, {
+          name: 'Premium Gas',
+          type: 'EXPENSE',
+          parentId: 'child-1',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      prisma.category.findFirst.mockResolvedValueOnce(
+        createTestCategory({
+          id: 'inc-1',
+          userId,
+          type: 'INCOME',
+          parentId: null,
+        }),
+      );
+      await expect(
+        service.create(userId, {
+          name: 'Gasoline',
+          type: 'EXPENSE',
+          parentId: 'inc-1',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('rejects monthlyLimit on a subcategory on create and update', async () => {
+      prisma.category.findFirst.mockResolvedValue(
+        createTestCategory({
+          id: 'parent-1',
+          userId,
+          type: 'EXPENSE',
+          parentId: null,
+        }),
+      );
+      await expect(
+        service.create(userId, {
+          name: 'Gasoline',
+          type: 'EXPENSE',
+          parentId: 'parent-1',
+          monthlyLimit: 200,
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      // Updating an existing subcategory to add a monthlyLimit
+      prisma.category.findFirst.mockResolvedValueOnce(
+        createTestCategory({
+          id: 'sub-1',
+          userId,
+          type: 'EXPENSE',
+          parentId: 'parent-1',
+          monthlyLimit: null,
+        }),
+      );
+      await expect(
+        service.update(userId, 'sub-1', { monthlyLimit: 200 }),
+      ).rejects.toThrow(BadRequestException);
+
+      // Demoting a capped top-level category without clearing monthlyLimit
+      prisma.category.findFirst.mockResolvedValueOnce(
+        createTestCategory({
+          id: 'cat-1',
+          userId,
+          type: 'EXPENSE',
+          isDefault: false,
+          parentId: null,
+          monthlyLimit: 500,
+        }),
+      );
+      await expect(
+        service.update(userId, 'cat-1', { parentId: 'parent-2' }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('rejects self-parenting, demoting a default category, or demoting a parent with active subcategories, but allows atomic cap-clear + demotion', async () => {
+      // Self-parenting
+      prisma.category.findFirst.mockResolvedValueOnce(
+        createTestCategory({
+          id: 'cat-self',
+          userId,
+          type: 'EXPENSE',
+          isDefault: false,
+          parentId: null,
+        }),
+      );
+      await expect(
+        service.update(userId, 'cat-self', { parentId: 'cat-self' }),
+      ).rejects.toThrow(BadRequestException);
+
+      // Default category demotion
+      prisma.category.findFirst.mockResolvedValueOnce(
+        createTestCategory({
+          id: 'def-1',
+          userId,
+          type: 'EXPENSE',
+          isDefault: true,
+          parentId: null,
+        }),
+      );
+      await expect(
+        service.update(userId, 'def-1', { parentId: 'parent-2' }),
+      ).rejects.toThrow(BadRequestException);
+
+      // Parent with active children demotion
+      prisma.category.findFirst.mockResolvedValueOnce(
+        createTestCategory({
+          id: 'cat-1',
+          userId,
+          type: 'EXPENSE',
+          isDefault: false,
+          parentId: null,
+          monthlyLimit: 500,
+        }),
+      );
+      prisma.category.count.mockResolvedValueOnce(1);
+      await expect(
+        service.update(userId, 'cat-1', {
+          parentId: 'parent-2',
+          monthlyLimit: null,
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      // Atomic cap-clear + demotion succeeds when no active children
+      prisma.category.findFirst
+        .mockResolvedValueOnce(
+          createTestCategory({
+            id: 'cat-1',
+            userId,
+            type: 'EXPENSE',
+            isDefault: false,
+            parentId: null,
+            monthlyLimit: 500,
+          }),
+        )
+        .mockResolvedValueOnce(
+          createTestCategory({
+            id: 'parent-2',
+            userId,
+            type: 'EXPENSE',
+            parentId: null,
+          }),
+        );
+      prisma.category.count.mockResolvedValueOnce(0);
+      prisma.category.update.mockResolvedValueOnce(
+        createTestCategory({
+          id: 'cat-1',
+          userId,
+          type: 'EXPENSE',
+          parentId: 'parent-2',
+          monthlyLimit: null,
+        }),
+      );
+
+      const demoted = await service.update(userId, 'cat-1', {
+        parentId: 'parent-2',
+        monthlyLimit: null,
+      });
+      expect(demoted.parentId).toBe('parent-2');
+      expect(demoted.monthlyLimit).toBeNull();
+    });
+
+    it('allows promoting a subcategory back to top-level with parentId: null', async () => {
+      prisma.category.findFirst.mockResolvedValueOnce(
+        createTestCategory({
+          id: 'sub-1',
+          userId,
+          type: 'EXPENSE',
+          parentId: 'parent-1',
+          monthlyLimit: null,
+        }),
+      );
+      prisma.category.update.mockResolvedValueOnce(
+        createTestCategory({
+          id: 'sub-1',
+          userId,
+          type: 'EXPENSE',
+          parentId: null,
+          monthlyLimit: 300,
+        }),
+      );
+
+      const promoted = await service.update(userId, 'sub-1', {
+        parentId: null,
+        monthlyLimit: 300,
+      });
+      expect(promoted.parentId).toBeNull();
+      expect(promoted.monthlyLimit).toBe(300);
+    });
+
+    it('rejects re-parenting to a cross-type or nested parent on update', async () => {
+      prisma.category.findFirst
+        .mockResolvedValueOnce(
+          createTestCategory({
+            id: 'sub-1',
+            userId,
+            type: 'EXPENSE',
+            parentId: 'parent-1',
+          }),
+        )
+        .mockResolvedValueOnce(
+          createTestCategory({
+            id: 'inc-parent',
+            userId,
+            type: 'INCOME',
+            parentId: null,
+          }),
+        );
+      prisma.category.count.mockResolvedValueOnce(0);
+      await expect(
+        service.update(userId, 'sub-1', { parentId: 'inc-parent' }),
+      ).rejects.toThrow(BadRequestException);
+
+      prisma.category.findFirst
+        .mockResolvedValueOnce(
+          createTestCategory({
+            id: 'sub-1',
+            userId,
+            type: 'EXPENSE',
+            parentId: 'parent-1',
+          }),
+        )
+        .mockResolvedValueOnce(
+          createTestCategory({
+            id: 'sub-2',
+            userId,
+            type: 'EXPENSE',
+            parentId: 'parent-2',
+          }),
+        );
+      prisma.category.count.mockResolvedValueOnce(0);
+      await expect(
+        service.update(userId, 'sub-1', { parentId: 'sub-2' }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('blocks deleting a parent category that has active subcategories with ConflictException', async () => {
+      prisma.category.findFirst.mockResolvedValue(
+        createTestCategory({
+          id: 'parent-1',
+          userId,
+          isDefault: false,
+          parentId: null,
+        }),
+      );
+      prisma.transaction.count.mockResolvedValue(0);
+      prisma.recurringRule.count.mockResolvedValue(0);
+      prisma.category.count.mockResolvedValue(2);
+
+      await expect(service.remove(userId, 'parent-1')).rejects.toThrow(
+        ConflictException,
+      );
     });
   });
 });

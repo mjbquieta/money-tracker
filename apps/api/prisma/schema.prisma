@@ -28,6 +28,22 @@ enum RecurrenceFrequency {
   YEARLY
 }
 
+enum FeatureRequestStatus {
+  REQUESTED
+  PLANNED
+  IN_PROGRESS
+  SHIPPED
+}
+
+enum FeatureRequestArea {
+  CORE
+  BUDGETS
+  ANALYTICS
+  RECURRING
+  MOBILE
+  OTHER
+}
+
 model User {
   id                          String     @id @default(uuid())
   email                       String     @unique
@@ -49,6 +65,8 @@ model User {
   recurringRules       RecurringRule[]
   refreshTokens        RefreshToken[]
   twoFactorBackupCodes TwoFactorBackupCode[]
+  featureRequests      FeatureRequest[]
+  featureVotes         FeatureVote[]
 
   @@map("users")
 }
@@ -101,6 +119,7 @@ model Settings {
 model Category {
   id           String          @id @default(uuid())
   userId       String          @map("user_id")
+  parentId     String?         @map("parent_id")
   name         String
   type         TransactionType
   color        String
@@ -112,11 +131,14 @@ model Category {
   deletedAt    DateTime?       @map("deleted_at")
 
   user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent         Category?       @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children       Category[]      @relation("CategoryHierarchy")
   transactions   Transaction[]
   recurringRules RecurringRule[]
 
   @@unique([userId, name, type])
   @@index([userId, type])
+  @@index([userId, parentId])
   @@map("categories")
 }
 
@@ -170,4 +192,37 @@ model RecurringRule {
 
   @@index([userId, isActive, nextRunDate])
   @@map("recurring_rules")
+}
+
+model FeatureRequest {
+  id          String               @id @default(uuid())
+  title       String
+  description String
+  status      FeatureRequestStatus @default(REQUESTED)
+  area        FeatureRequestArea   @default(CORE)
+  userId      String?              @map("user_id")
+  createdAt   DateTime             @default(now()) @map("created_at")
+  updatedAt   DateTime             @updatedAt @map("updated_at")
+  deletedAt   DateTime?            @map("deleted_at")
+
+  author User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  votes  FeatureVote[]
+
+  @@index([status, deletedAt])
+  @@index([createdAt])
+  @@map("feature_requests")
+}
+
+model FeatureVote {
+  id               String   @id @default(uuid())
+  featureRequestId String   @map("feature_request_id")
+  userId           String   @map("user_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  featureRequest FeatureRequest @relation(fields: [featureRequestId], references: [id], onDelete: Cascade)
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([featureRequestId, userId])
+  @@index([userId])
+  @@map("feature_votes")
 }

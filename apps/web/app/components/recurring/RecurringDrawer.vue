@@ -35,6 +35,10 @@ const categoryStore = useCategoryStore();
 const authStore = useAuthStore();
 
 const amountInputRef = ref<HTMLInputElement | null>(null);
+const categoryPickerRef = ref<{
+  hasOpenInlineForm: boolean;
+  closeInlineForms: () => void;
+} | null>(null);
 
 const FREQUENCY_OPTIONS: readonly {
   value: RecurrenceFrequency;
@@ -80,12 +84,6 @@ const currencySymbol = computed(() => {
   }
 });
 
-const filteredCategories = computed(() =>
-  form.type === 'INCOME'
-    ? categoryStore.incomeCategories
-    : categoryStore.expenseCategories,
-);
-
 const parsedAmount = computed(() => {
   const cleaned = form.amount.replace(/,/g, '').trim();
   if (!cleaned) return NaN;
@@ -111,41 +109,25 @@ const canSubmit = computed(() => {
   );
 });
 
-function parseHex(hex: string): [number, number, number] {
-  const cleaned = hex.replace(/^#/, '');
-  if (/^[0-9a-fA-F]{6}$/.test(cleaned)) {
-    return [
-      parseInt(cleaned.slice(0, 2), 16),
-      parseInt(cleaned.slice(2, 4), 16),
-      parseInt(cleaned.slice(4, 6), 16),
-    ];
-  }
-  return [148, 163, 184];
-}
-
-function getCategoryChipStyle(hex: string, selected: boolean) {
-  if (!selected) return {};
-  const [r, g, b] = parseHex(hex);
-  return {
-    backgroundColor: `rgba(${r}, ${g}, ${b}, 0.14)`,
-    borderColor: `rgba(${r}, ${g}, ${b}, 0.45)`,
-    color: hex,
-  };
-}
-
 function pickDefaultCategoryForType(type: TransactionType) {
-  const list =
+  const allForType =
     type === 'INCOME'
       ? categoryStore.incomeCategories
       : categoryStore.expenseCategories;
-  if (!list.some((c) => c.id === form.categoryId)) {
-    form.categoryId = list[0]?.id ?? '';
+  if (allForType.some((c) => c.id === form.categoryId)) {
+    return;
   }
+  const parents =
+    type === 'INCOME'
+      ? categoryStore.parentIncomeCategories
+      : categoryStore.parentExpenseCategories;
+  form.categoryId = parents[0]?.id ?? allForType[0]?.id ?? '';
 }
 
 function setType(nextType: TransactionType) {
   if (form.type === nextType) return;
   form.type = nextType;
+  categoryPickerRef.value?.closeInlineForms();
   pickDefaultCategoryForType(nextType);
 }
 
@@ -272,6 +254,10 @@ function handleKeydown(event: KeyboardEvent) {
   if (!props.open) return;
   if (event.key === 'Escape') {
     if (showDeleteConfirm.value) return;
+    if (categoryPickerRef.value?.hasOpenInlineForm) {
+      categoryPickerRef.value.closeInlineForms();
+      return;
+    }
     handleClose();
   }
 }
@@ -284,12 +270,14 @@ watch(
     if (!open) {
       document.body.style.overflow = '';
       showDeleteConfirm.value = false;
+      categoryPickerRef.value?.closeInlineForms();
       return;
     }
 
     document.body.style.overflow = 'hidden';
     error.value = null;
     showDeleteConfirm.value = false;
+    categoryPickerRef.value?.closeInlineForms();
 
     if (props.rule) {
       form.type = props.rule.type;
@@ -470,7 +458,7 @@ onUnmounted(() => {
                     autocomplete="off"
                     placeholder="0.00"
                     aria-label="Recurring amount"
-                    class="w-full max-w-[230px] bg-transparent text-center text-4xl sm:text-[42px] font-semibold tracking-tight tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/45 focus:outline-none"
+                    class="w-full max-w-[230px] bg-transparent text-center text-4xl sm:text-[42px] font-semibold tracking-tight tabular-nums text-[var(--text-primary)] placeholder:text-slate-400/60 dark:placeholder:text-slate-500/60 focus:outline-none"
                     @input="handleAmountInput"
                   />
                 </div>
@@ -499,51 +487,13 @@ onUnmounted(() => {
                 />
               </div>
 
-              <!-- 4. Category Chips -->
-              <div>
-                <div class="flex items-center justify-between mb-2.5">
-                  <span class="eyebrow">Category</span>
-                  <span
-                    v-if="filteredCategories.length > 0"
-                    class="text-[11px] text-[var(--text-muted)] tabular-nums"
-                  >
-                    {{ filteredCategories.length }} available
-                  </span>
-                </div>
-
-                <div
-                  v-if="categoryStore.loading && filteredCategories.length === 0"
-                  class="flex flex-wrap gap-2"
-                >
-                  <div
-                    v-for="n in 5"
-                    :key="n"
-                    class="h-8 w-24 rounded-full bg-[var(--bg-elevated)] animate-pulse"
-                  />
-                </div>
-
-                <div v-else class="flex flex-wrap gap-1.5">
-                  <button
-                    v-for="cat in filteredCategories"
-                    :key="cat.id"
-                    type="button"
-                    :class="[
-                      'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium border transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60',
-                      form.categoryId === cat.id
-                        ? 'font-semibold'
-                        : 'bg-[var(--bg-canvas)] border-hairline text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-hairline-hover',
-                    ]"
-                    :style="getCategoryChipStyle(cat.color, form.categoryId === cat.id)"
-                    @click="form.categoryId = cat.id"
-                  >
-                    <span
-                      class="w-2 h-2 rounded-full flex-shrink-0"
-                      :style="{ backgroundColor: cat.color }"
-                    />
-                    <span>{{ cat.name }}</span>
-                  </button>
-                </div>
-              </div>
+              <!-- 4. 2-Tier Category Picker -->
+              <UiCategoryPicker
+                ref="categoryPickerRef"
+                v-model="form.categoryId"
+                :type="form.type"
+                allow-create
+              />
 
               <!-- 5. Frequency Pills -->
               <div>

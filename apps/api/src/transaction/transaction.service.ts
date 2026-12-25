@@ -33,18 +33,30 @@ const CSV_EXPORT_HEADER = 'date,type,name,category,amount,note';
 
 const CATEGORY_SUMMARY_SELECT = {
   id: true,
+  parentId: true,
   name: true,
   type: true,
   color: true,
   icon: true,
+  parent: {
+    select: {
+      id: true,
+      name: true,
+    },
+  },
 } as const;
 
 export interface TransactionCategorySummary {
   id: string;
+  parentId: string | null;
   name: string;
   type: TransactionType;
   color: string;
   icon: string;
+  parent?: {
+    id: string;
+    name: string;
+  } | null;
 }
 
 export interface TransactionResponse {
@@ -92,9 +104,60 @@ export interface CategoryBudgetSummary {
   color: string;
   icon: string;
   spent: number;
+  prevMonthSpent: number;
+  deltaPercent: number | null;
+  subcategoryCount: number;
   monthlyLimit: number | null;
   percentUsed: number | null;
   remaining: number | null;
+}
+
+export interface CategoryInsightsCategory {
+  id: string;
+  name: string;
+  type: TransactionType;
+  color: string;
+  icon: string;
+  monthlyLimit: number | null;
+}
+
+export interface CategoryInsightsTrendPoint {
+  month: string;
+  label: string;
+  spent: number;
+}
+
+export interface CategoryInsightsBreakdownItem {
+  categoryId: string;
+  name: string;
+  color: string;
+  icon: string;
+  isDirectParent: boolean;
+  spent: number;
+  sharePercent: number;
+  transactionCount: number;
+}
+
+export interface CategoryInsightsResponse {
+  category: CategoryInsightsCategory;
+  month: string;
+  totalSpent: number;
+  prevMonthSpent: number;
+  deltaPercent: number | null;
+  monthlyLimit: number | null;
+  percentUsed: number | null;
+  remaining: number | null;
+  trend: CategoryInsightsTrendPoint[];
+  breakdown: CategoryInsightsBreakdownItem[];
+  transactions: TransactionResponse[];
+}
+
+export interface TransactionSuggestion {
+  name: string;
+  amount: number;
+  categoryId: string;
+  category: TransactionCategorySummary;
+  count: number;
 }
 
 export interface TransactionSummaryResponse {
@@ -156,9 +219,33 @@ export class TransactionService {
     private readonly categoryService: CategoryService,
   ) {}
 
+  private serializeCategorySummary(
+    category: Partial<TransactionCategorySummary> | null | undefined,
+  ): TransactionCategorySummary | undefined {
+    if (!category || !category.id || !category.name) {
+      return undefined;
+    }
+
+    return {
+      id: category.id,
+      parentId: category.parentId ?? null,
+      name: category.name,
+      type: category.type as TransactionType,
+      color: category.color ?? '#94A3B8',
+      icon: category.icon ?? 'tag',
+      parent: category.parent
+        ? {
+            id: category.parent.id,
+            name: category.parent.name,
+          }
+        : null,
+    };
+  }
+
   private serializeTransaction(
     tx: TransactionWithOptionalCategory,
   ): TransactionResponse {
+    const category = this.serializeCategorySummary(tx.category);
     return {
       id: tx.id,
       userId: tx.userId,
@@ -168,17 +255,7 @@ export class TransactionService {
       amount: decimalToNumber(tx.amount),
       date: formatCalendarDate(tx.date),
       categoryId: tx.categoryId,
-      ...(tx.category && tx.category.id && tx.category.name
-        ? {
-            category: {
-              id: tx.category.id,
-              name: tx.category.name,
-              type: tx.category.type as TransactionType,
-              color: tx.category.color ?? '#94A3B8',
-              icon: tx.category.icon ?? 'tag',
-            },
-          }
-        : {}),
+      ...(category ? { category } : {}),
       recurringRuleId: tx.recurringRuleId ?? null,
       occurrenceDate: tx.occurrenceDate
         ? formatCalendarDate(tx.occurrenceDate)
@@ -212,10 +289,10 @@ export class TransactionService {
     }
   }
 
-  private buildWhereClause(
+  private async buildWhereClause(
     userId: string,
     query: ExportTransactionsQueryDto,
-  ): Prisma.TransactionWhereInput {
+  ): Promise<Prisma.TransactionWhereInput> {
     const where: Prisma.TransactionWhereInput = {
       userId,
       deletedAt: null,
@@ -245,7 +322,33 @@ export class TransactionService {
     }
 
     if (query.categoryId) {
-      where.categoryId = query.categoryId;
+      const category = await this.prisma.category.findFirst({
+        where: {
+          id: query.categoryId,
+          userId,
+        },
+        select: {
+          id: true,
+          parentId: true,
+        },
+      });
+
+      if (category && category.parentId === null) {
+        const childCategories = await this.prisma.category.findMany({
+          where: {
+            userId,
+            parentId: query.categoryId,
+          },
+          select: {
+            id: true,
+          },
+        });
+        where.categoryId = {
+          in: [query.categoryId, ...childCategories.map((child) => child.id)],
+        };
+      } else {
+        where.categoryId = query.categoryId;
+      }
     }
 
     const search = query.search?.trim();
@@ -265,7 +368,7 @@ export class TransactionService {
     query: TransactionQueryDto,
     localToday: string,
   ): Promise<TransactionListResponse> {
-    const where = this.buildWhereClause(userId, query);
+    const where = await this.buildWhereClause(userId, query);
     await this.recurringService.materializeDue(userId, localToday);
 
     const page = query.page ?? DEFAULT_PAGE;
@@ -446,7 +549,7 @@ export class TransactionService {
     );
     const trendStart = getMonthBounds(trendMonths[0]).start;
 
-    const [windowTransactions, expenseCategories, recentTransactionsRaw] =
+    const [windowTransactions, allExpenseCategories, recentTransactionsRaw] =
       await Promise.all([
         this.prisma.transaction.findMany({
           where: {
@@ -468,7 +571,6 @@ export class TransactionService {
           where: {
             userId,
             type: 'EXPENSE',
-            deletedAt: null,
           },
           orderBy: { name: 'asc' },
         }),
@@ -491,11 +593,26 @@ export class TransactionService {
         }),
       ]);
 
+    const rootParentByCategoryId = new Map<string, string>();
+    const subcategoryCountByParentId = new Map<string, number>();
+
+    for (const cat of allExpenseCategories) {
+      rootParentByCategoryId.set(cat.id, cat.parentId ?? cat.id);
+      if (!cat.deletedAt && cat.parentId) {
+        subcategoryCountByParentId.set(
+          cat.parentId,
+          (subcategoryCountByParentId.get(cat.parentId) ?? 0) + 1,
+        );
+      }
+    }
+
+    const prevMonth = trendMonths[trendMonths.length - 2];
     const monthlyBuckets = new Map<
       string,
       { income: number; expenses: number }
     >(trendMonths.map((m) => [m, { income: 0, expenses: 0 }]));
     const categorySpend = new Map<string, number>();
+    const prevCategorySpend = new Map<string, number>();
 
     for (const tx of windowTransactions) {
       const txMonth = formatCalendarDate(tx.date).slice(0, 7);
@@ -510,11 +627,20 @@ export class TransactionService {
         }
       }
 
-      if (txMonth === targetMonth && tx.type === 'EXPENSE') {
-        categorySpend.set(
-          tx.categoryId,
-          (categorySpend.get(tx.categoryId) ?? 0) + amount,
-        );
+      if (tx.type === 'EXPENSE') {
+        const rootCategoryId =
+          rootParentByCategoryId.get(tx.categoryId) ?? tx.categoryId;
+        if (txMonth === targetMonth) {
+          categorySpend.set(
+            rootCategoryId,
+            (categorySpend.get(rootCategoryId) ?? 0) + amount,
+          );
+        } else if (txMonth === prevMonth) {
+          prevCategorySpend.set(
+            rootCategoryId,
+            (prevCategorySpend.get(rootCategoryId) ?? 0) + amount,
+          );
+        }
       }
     }
 
@@ -559,9 +685,23 @@ export class TransactionService {
         ? null
         : decimalToNumber(((net - prevNet) / Math.abs(prevNet)) * 100);
 
-    const categories: CategoryBudgetSummary[] = expenseCategories
+    const activeTopLevelExpenseCategories = allExpenseCategories.filter(
+      (cat) => !cat.deletedAt && !cat.parentId,
+    );
+
+    const categories: CategoryBudgetSummary[] = activeTopLevelExpenseCategories
       .map((cat) => {
         const spent = decimalToNumber(categorySpend.get(cat.id) ?? 0);
+        const prevMonthSpent = decimalToNumber(
+          prevCategorySpend.get(cat.id) ?? 0,
+        );
+        const deltaPercent =
+          prevMonthSpent === 0
+            ? null
+            : decimalToNumber(
+                ((spent - prevMonthSpent) / prevMonthSpent) * 100,
+              );
+        const subcategoryCount = subcategoryCountByParentId.get(cat.id) ?? 0;
         const monthlyLimit =
           cat.monthlyLimit !== null && cat.monthlyLimit !== undefined
             ? decimalToNumber(cat.monthlyLimit)
@@ -579,6 +719,9 @@ export class TransactionService {
           color: cat.color,
           icon: cat.icon,
           spent,
+          prevMonthSpent,
+          deltaPercent,
+          subcategoryCount,
           monthlyLimit,
           percentUsed,
           remaining,
@@ -623,12 +766,311 @@ export class TransactionService {
     };
   }
 
+  async getCategoryInsights(
+    userId: string,
+    categoryId: string,
+    month: string | undefined,
+    localToday: string,
+  ): Promise<CategoryInsightsResponse> {
+    await this.recurringService.materializeDue(userId, localToday);
+
+    const requestedCategory = await this.prisma.category.findFirst({
+      where: {
+        id: categoryId,
+        userId,
+      },
+      include: {
+        parent: true,
+      },
+    });
+
+    if (!requestedCategory) {
+      throw new NotFoundException('Category not found');
+    }
+
+    let rootCategory = requestedCategory;
+    if (requestedCategory.parentId) {
+      const parent =
+        requestedCategory.parent ??
+        (await this.prisma.category.findFirst({
+          where: {
+            id: requestedCategory.parentId,
+            userId,
+          },
+        }));
+      if (!parent || parent.userId !== userId) {
+        throw new NotFoundException('Category not found');
+      }
+      rootCategory = { ...parent, parent: null };
+    }
+
+    const targetMonth = month ?? localToday.slice(0, 7);
+    const targetBounds = getMonthBounds(targetMonth);
+    const trendMonths = [5, 4, 3, 2, 1, 0].map((offset) =>
+      getPreviousMonth(targetMonth, offset),
+    );
+    const trendStart = getMonthBounds(trendMonths[0]).start;
+
+    const children = await this.prisma.category.findMany({
+      where: {
+        userId,
+        parentId: rootCategory.id,
+      },
+      orderBy: { name: 'asc' },
+    });
+
+    const allCategoryIds = [rootCategory.id, ...children.map((c) => c.id)];
+
+    const windowTransactions = await this.prisma.transaction.findMany({
+      where: {
+        userId,
+        deletedAt: null,
+        categoryId: { in: allCategoryIds },
+        date: {
+          gte: trendStart,
+          lte: targetBounds.end,
+        },
+      },
+      include: {
+        category: {
+          select: CATEGORY_SUMMARY_SELECT,
+        },
+      },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+    });
+
+    const monthlySpend = new Map<string, number>(
+      trendMonths.map((m) => [m, 0]),
+    );
+    const breakdownStats = new Map<string, { spent: number; count: number }>();
+    const monthTransactions: TransactionWithOptionalCategory[] = [];
+
+    for (const tx of windowTransactions) {
+      const txMonth = formatCalendarDate(tx.date).slice(0, 7);
+      const amount = decimalToNumber(tx.amount);
+
+      if (monthlySpend.has(txMonth)) {
+        monthlySpend.set(txMonth, (monthlySpend.get(txMonth) ?? 0) + amount);
+      }
+
+      if (txMonth === targetMonth) {
+        monthTransactions.push(tx);
+        const existing = breakdownStats.get(tx.categoryId) ?? {
+          spent: 0,
+          count: 0,
+        };
+        breakdownStats.set(tx.categoryId, {
+          spent: existing.spent + amount,
+          count: existing.count + 1,
+        });
+      }
+    }
+
+    const trend: CategoryInsightsTrendPoint[] = trendMonths.map((m) => ({
+      month: m,
+      label: formatMonthShortLabel(m),
+      spent: decimalToNumber(monthlySpend.get(m) ?? 0),
+    }));
+
+    const totalSpent = trend[trend.length - 1].spent;
+    const prevMonthSpent = trend[trend.length - 2].spent;
+    const deltaPercent =
+      prevMonthSpent === 0
+        ? null
+        : decimalToNumber(
+            ((totalSpent - prevMonthSpent) / prevMonthSpent) * 100,
+          );
+
+    const monthlyLimit =
+      rootCategory.monthlyLimit !== null &&
+      rootCategory.monthlyLimit !== undefined
+        ? decimalToNumber(rootCategory.monthlyLimit)
+        : null;
+    const percentUsed =
+      rootCategory.type === 'EXPENSE' &&
+      monthlyLimit !== null &&
+      monthlyLimit > 0
+        ? decimalToNumber((totalSpent / monthlyLimit) * 100)
+        : null;
+    const remaining =
+      rootCategory.type === 'EXPENSE' && monthlyLimit !== null
+        ? decimalToNumber(monthlyLimit - totalSpent)
+        : null;
+
+    const breakdown: CategoryInsightsBreakdownItem[] = [];
+
+    const directStats = breakdownStats.get(rootCategory.id);
+    const directSpent = decimalToNumber(directStats?.spent ?? 0);
+    if (directSpent > 0) {
+      breakdown.push({
+        categoryId: rootCategory.id,
+        name: rootCategory.name,
+        color: rootCategory.color,
+        icon: rootCategory.icon,
+        isDirectParent: true,
+        spent: directSpent,
+        sharePercent:
+          totalSpent > 0
+            ? decimalToNumber((directSpent / totalSpent) * 100)
+            : 0,
+        transactionCount: directStats?.count ?? 0,
+      });
+    }
+
+    for (const child of children) {
+      const childStats = breakdownStats.get(child.id);
+      const childSpent = decimalToNumber(childStats?.spent ?? 0);
+      if (!child.deletedAt || childSpent > 0) {
+        breakdown.push({
+          categoryId: child.id,
+          name: child.name,
+          color: child.color,
+          icon: child.icon,
+          isDirectParent: false,
+          spent: childSpent,
+          sharePercent:
+            totalSpent > 0
+              ? decimalToNumber((childSpent / totalSpent) * 100)
+              : 0,
+          transactionCount: childStats?.count ?? 0,
+        });
+      }
+    }
+
+    breakdown.sort((a, b) => {
+      if (b.spent !== a.spent) {
+        return b.spent - a.spent;
+      }
+      return a.name.localeCompare(b.name);
+    });
+
+    return {
+      category: {
+        id: rootCategory.id,
+        name: rootCategory.name,
+        type: rootCategory.type,
+        color: rootCategory.color,
+        icon: rootCategory.icon,
+        monthlyLimit,
+      },
+      month: targetMonth,
+      totalSpent,
+      prevMonthSpent,
+      deltaPercent,
+      monthlyLimit,
+      percentUsed,
+      remaining,
+      trend,
+      breakdown,
+      transactions: monthTransactions.map((tx) =>
+        this.serializeTransaction(tx),
+      ),
+    };
+  }
+
+  async getSuggestions(
+    userId: string,
+    type: TransactionType,
+    localToday: string,
+  ): Promise<TransactionSuggestion[]> {
+    const endDate = parseCalendarDate(localToday);
+    const startDate = new Date(endDate.getTime());
+    startDate.setUTCDate(startDate.getUTCDate() - 90);
+
+    const recentManualTransactions = await this.prisma.transaction.findMany({
+      where: {
+        userId,
+        type,
+        deletedAt: null,
+        recurringRuleId: null,
+        category: {
+          deletedAt: null,
+        },
+        date: {
+          gte: startDate,
+          lte: endDate,
+        },
+      },
+      include: {
+        category: {
+          select: CATEGORY_SUMMARY_SELECT,
+        },
+      },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+    });
+
+    const grouped = new Map<
+      string,
+      TransactionSuggestion & {
+        latestDateMs: number;
+        latestCreatedAtMs: number;
+      }
+    >();
+
+    for (const tx of recentManualTransactions) {
+      const category = this.serializeCategorySummary(tx.category);
+      if (!category) {
+        continue;
+      }
+
+      const trimmedName = tx.name.trim();
+      const key = `${trimmedName.toLowerCase()}::${tx.categoryId}`;
+      const txDateMs = tx.date.getTime();
+      const txCreatedAtMs = tx.createdAt.getTime();
+      const existing = grouped.get(key);
+
+      if (!existing) {
+        grouped.set(key, {
+          name: trimmedName,
+          amount: decimalToNumber(tx.amount),
+          categoryId: tx.categoryId,
+          category,
+          count: 1,
+          latestDateMs: txDateMs,
+          latestCreatedAtMs: txCreatedAtMs,
+        });
+      } else {
+        existing.count += 1;
+        if (
+          txDateMs > existing.latestDateMs ||
+          (txDateMs === existing.latestDateMs &&
+            txCreatedAtMs > existing.latestCreatedAtMs)
+        ) {
+          existing.name = trimmedName;
+          existing.amount = decimalToNumber(tx.amount);
+          existing.category = category;
+          existing.latestDateMs = txDateMs;
+          existing.latestCreatedAtMs = txCreatedAtMs;
+        }
+      }
+    }
+
+    return Array.from(grouped.values())
+      .sort((a, b) => {
+        if (b.count !== a.count) {
+          return b.count - a.count;
+        }
+        if (b.latestDateMs !== a.latestDateMs) {
+          return b.latestDateMs - a.latestDateMs;
+        }
+        return b.latestCreatedAtMs - a.latestCreatedAtMs;
+      })
+      .slice(0, 6)
+      .map(({ name, amount, categoryId, category, count }) => ({
+        name,
+        amount,
+        categoryId,
+        category,
+        count,
+      }));
+  }
+
   async exportCsv(
     userId: string,
     query: ExportTransactionsQueryDto = {},
     localToday?: string,
   ): Promise<string> {
-    const where = this.buildWhereClause(userId, query);
+    const where = await this.buildWhereClause(userId, query);
     if (localToday) {
       await this.recurringService.materializeDue(userId, localToday);
     }

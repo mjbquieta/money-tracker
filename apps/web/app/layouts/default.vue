@@ -5,12 +5,14 @@ import {
   ArrowsRightLeftIcon,
   ChartPieIcon,
   Cog6ToothIcon,
+  MapIcon,
   PlusIcon,
   Squares2X2Icon,
 } from '@heroicons/vue/24/outline';
 
 const authStore = useAuthStore();
 const drawerStore = useTransactionDrawerStore();
+const insightsStore = useCategoryInsightsStore();
 const route = useRoute();
 
 const accountMenuOpen = ref(false);
@@ -60,7 +62,42 @@ function handleClickOutside(event: MouseEvent) {
 function handleKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && accountMenuOpen.value) {
     accountMenuOpen.value = false;
+    return;
   }
+
+  if (
+    event.key !== 'n' ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.shiftKey ||
+    event.isComposing
+  ) {
+    return;
+  }
+
+  const target = event.target as HTMLElement | null;
+  if (
+    target &&
+    (target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' ||
+      target.isContentEditable)
+  ) {
+    return;
+  }
+
+  if (
+    drawerStore.isOpen ||
+    insightsStore.isOpen ||
+    accountMenuOpen.value ||
+    document.querySelector('[role="dialog"]')
+  ) {
+    return;
+  }
+
+  event.preventDefault();
+  drawerStore.openNew('EXPENSE');
 }
 
 watch(
@@ -86,7 +123,7 @@ onUnmounted(() => {
   <div class="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col">
     <!-- Sticky Top Header -->
     <header
-      class="sticky top-0 z-40 h-14 md:h-[60px] bg-[var(--bg-canvas)]/85 backdrop-blur-md border-b border-hairline"
+      class="sticky top-0 z-40 h-14 md:h-[60px] bg-slate-50/85 dark:bg-obsidian-950/85 backdrop-blur-md border-b border-hairline"
     >
       <!-- Desktop Top Bar (>= md) -->
       <div
@@ -178,7 +215,21 @@ onUnmounted(() => {
                   </p>
                 </div>
 
-                <div class="p-1">
+                <div class="p-1 space-y-0.5">
+                  <NuxtLink
+                    to="/roadmap"
+                    class="flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors duration-150"
+                    :class="
+                      isNavActive('/roadmap')
+                        ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium'
+                        : ''
+                    "
+                    @click="accountMenuOpen = false"
+                  >
+                    <MapIcon class="w-4 h-4" />
+                    <span>Roadmap</span>
+                  </NuxtLink>
+
                   <NuxtLink
                     to="/settings"
                     class="flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors duration-150"
@@ -222,18 +273,34 @@ onUnmounted(() => {
 
         <UiMonthSwitcher compact />
 
-        <NuxtLink
-          to="/settings"
-          aria-label="Settings"
-          class="w-8 h-8 rounded-full bg-[var(--bg-surface)] border border-hairline text-xs font-semibold text-[var(--text-primary)] inline-flex items-center justify-center flex-shrink-0 transition-colors duration-150"
-          :class="
-            isNavActive('/settings')
-              ? 'border-mint-500/50 text-mint-600 dark:text-mint-400'
-              : ''
-          "
-        >
-          {{ userInitials }}
-        </NuxtLink>
+        <div class="flex items-center gap-1.5 flex-shrink-0">
+          <NuxtLink
+            to="/roadmap"
+            aria-label="Roadmap"
+            title="Roadmap"
+            class="w-8 h-8 rounded-full bg-[var(--bg-surface)] border border-hairline text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center justify-center transition-colors duration-150"
+            :class="
+              isNavActive('/roadmap')
+                ? 'border-mint-500/50 text-mint-600 dark:text-mint-400'
+                : ''
+            "
+          >
+            <MapIcon class="w-4 h-4" />
+          </NuxtLink>
+
+          <NuxtLink
+            to="/settings"
+            aria-label="Settings"
+            class="w-8 h-8 rounded-full bg-[var(--bg-surface)] border border-hairline text-xs font-semibold text-[var(--text-primary)] inline-flex items-center justify-center transition-colors duration-150"
+            :class="
+              isNavActive('/settings')
+                ? 'border-mint-500/50 text-mint-600 dark:text-mint-400'
+                : ''
+            "
+          >
+            {{ userInitials }}
+          </NuxtLink>
+        </div>
       </div>
     </header>
 
@@ -245,7 +312,7 @@ onUnmounted(() => {
     <!-- Mobile Fixed Bottom Tab Bar (< md) -->
     <nav
       aria-label="Mobile navigation"
-      class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--bg-surface)]/95 backdrop-blur-md border-t border-hairline pb-[env(safe-area-inset-bottom)]"
+      class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-obsidian-900/95 backdrop-blur-md border-t border-hairline pb-[env(safe-area-inset-bottom)]"
     >
       <div class="grid grid-cols-5 items-center h-16 px-2">
         <NuxtLink
@@ -293,6 +360,7 @@ onUnmounted(() => {
     </nav>
 
     <!-- Global Overlays -->
+    <TransactionCategoryInsightsDrawer />
     <TransactionDrawer />
     <UiSessionExpiredModal />
   </div>

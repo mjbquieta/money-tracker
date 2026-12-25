@@ -8,7 +8,11 @@ import type {
   RecurringRule,
   TransactionType,
 } from '~/types';
-import { formatCurrency, formatShortDate } from '~/utils/format';
+import {
+  formatCategoryLabel,
+  formatCurrency,
+  formatShortDate,
+} from '~/utils/format';
 
 definePageMeta({
   middleware: 'auth',
@@ -78,6 +82,21 @@ const filteredRules = computed(() => {
 
 function getRuleCategory(rule: RecurringRule) {
   return rule.category ?? categoryStore.getCategoryById(rule.categoryId);
+}
+
+function getRuleCategoryLabel(rule: RecurringRule): string {
+  if (rule.category) {
+    return formatCategoryLabel(rule.category);
+  }
+  const cat = categoryStore.getCategoryById(rule.categoryId);
+  if (!cat) return formatCategoryLabel(null);
+  const parent = cat.parentId
+    ? categoryStore.getCategoryById(cat.parentId)
+    : null;
+  return formatCategoryLabel({
+    name: cat.name,
+    parent: parent ? { id: parent.id, name: parent.name } : null,
+  });
 }
 
 function formatRuleSchedule(rule: RecurringRule): string {
@@ -423,7 +442,7 @@ onMounted(() => {
 
                 <div class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--text-muted)]">
                   <span class="truncate text-[var(--text-secondary)]">
-                    {{ getRuleCategory(rule)?.name || 'Uncategorized' }}
+                    {{ getRuleCategoryLabel(rule) }}
                   </span>
                   <span>·</span>
                   <span class="tabular-nums">{{ formatRuleSchedule(rule) }}</span>

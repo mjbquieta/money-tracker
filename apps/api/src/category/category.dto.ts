@@ -8,6 +8,7 @@ import {
   IsOptional,
   IsPositive,
   IsString,
+  IsUUID,
   Matches,
   Max,
   MaxLength,
@@ -47,20 +48,39 @@ export class CreateCategoryDto {
   @IsEnum(TransactionType)
   type: TransactionType;
 
-  @ApiProperty({ example: '#F59E0B' })
+  @ApiPropertyOptional({
+    nullable: true,
+    example: '11111111-1111-4111-8111-111111111111',
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @IsUUID()
+  parentId?: string | null;
+
+  @ApiPropertyOptional({
+    example: '#F59E0B',
+    description:
+      'Required for top-level categories; defaults to parent color for subcategories',
+  })
+  @ValidateIf((o: CreateCategoryDto) => !o.parentId || o.color !== undefined)
   @Transform(trimString)
   @IsString()
   @Matches(HEX_COLOR_REGEX, {
     message: 'color must be a valid 6-digit hex color (e.g. #34D399)',
   })
-  color: string;
+  color?: string;
 
-  @ApiProperty({ example: 'utensils' })
+  @ApiPropertyOptional({
+    example: 'utensils',
+    description:
+      'Required for top-level categories; defaults to parent icon for subcategories',
+  })
+  @ValidateIf((o: CreateCategoryDto) => !o.parentId || o.icon !== undefined)
   @Transform(trimString)
   @IsString()
   @IsNotEmpty()
   @MaxLength(50)
-  icon: string;
+  icon?: string;
 
   @ApiPropertyOptional({ nullable: true, example: 500 })
   @IsOptional()
@@ -80,6 +100,15 @@ export class UpdateCategoryDto {
   @IsNotEmpty()
   @MaxLength(50)
   name?: string;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    example: '11111111-1111-4111-8111-111111111111',
+  })
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null && value !== undefined)
+  @IsUUID()
+  parentId?: string | null;
 
   @ApiPropertyOptional({ example: '#34D399' })
   @IsOptional()

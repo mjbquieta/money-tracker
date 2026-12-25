@@ -351,11 +351,53 @@ describe('RecurringService', () => {
         type: expenseCategory.type,
         color: expenseCategory.color,
         icon: expenseCategory.icon,
+        parentId: null,
+        parent: null,
       });
       // Expense total: 300 + 433.3333... + 100 = 833.33
       expect(result.monthlyExpenseTotal).toBe(833.33);
       // Income total: 4333.3333... + 500 = 4833.33
       expect(result.monthlyIncomeTotal).toBe(4833.33);
+    });
+
+    it('serializes subcategory parentId and parent summary on recurring rules', async () => {
+      const subCategory = {
+        ...createTestCategory({
+          id: 'cat-sub',
+          userId,
+          parentId: 'cat-parent',
+          name: 'Gasoline',
+          type: 'EXPENSE',
+          color: '#38BDF8',
+          icon: 'car',
+        }),
+        parent: { id: 'cat-parent', name: 'Transport' },
+      };
+
+      prisma.recurringRule.findMany.mockResolvedValueOnce([]);
+      prisma.recurringRule.findMany.mockResolvedValueOnce([
+        createTestRecurringRule({
+          userId,
+          type: 'EXPENSE',
+          amount: 100,
+          frequency: 'MONTHLY',
+          isActive: true,
+          categoryId: subCategory.id,
+          category: subCategory,
+        }),
+      ]);
+
+      const result = await service.findAll(userId, '2026-12-18');
+
+      expect(result.items[0].category).toEqual({
+        id: 'cat-sub',
+        name: 'Gasoline',
+        type: 'EXPENSE',
+        color: '#38BDF8',
+        icon: 'car',
+        parentId: 'cat-parent',
+        parent: { id: 'cat-parent', name: 'Transport' },
+      });
     });
   });
 

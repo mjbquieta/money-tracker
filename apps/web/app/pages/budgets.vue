@@ -2,6 +2,7 @@
 import {
   ArrowPathIcon,
   CheckIcon,
+  ChevronRightIcon,
   PencilSquareIcon,
   PlusIcon,
   ScaleIcon,
@@ -21,6 +22,7 @@ useHead({
 const monthStore = useMonthStore();
 const categoryStore = useCategoryStore();
 const transactionStore = useTransactionStore();
+const insightsStore = useCategoryInsightsStore();
 const authStore = useAuthStore();
 
 const initialFetchPending = ref(true);
@@ -205,6 +207,11 @@ function parsePositiveLimit(raw: string): number | null {
   const num = Number(cleaned);
   if (!Number.isFinite(num) || num <= 0) return null;
   return Math.round(num * 100) / 100;
+}
+
+function openCategoryInsights(categoryId: string) {
+  if (editingCategoryId.value === categoryId) return;
+  insightsStore.open(categoryId);
 }
 
 function startEditing(cat: CategoryBudgetSummary) {
@@ -538,13 +545,32 @@ watch(
             class="bento-card p-5 flex flex-col justify-between gap-4"
           >
             <!-- Card Header -->
-            <div class="flex items-start justify-between gap-3">
-              <div class="flex items-center gap-3 min-w-0">
+            <div class="flex items-start justify-between gap-2">
+              <button
+                type="button"
+                :disabled="editingCategoryId === cat.categoryId"
+                :class="[
+                  'group flex items-center gap-3 min-w-0 flex-1 text-left rounded-xl -m-1.5 p-1.5 transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60',
+                  editingCategoryId === cat.categoryId
+                    ? 'cursor-default'
+                    : 'hover:bg-[var(--bg-elevated)]',
+                ]"
+                @click="openCategoryInsights(cat.categoryId)"
+              >
                 <UiCategoryIcon :icon="cat.icon" :color="cat.color" size="md" />
-                <div class="min-w-0">
-                  <h2 class="text-sm font-semibold text-[var(--text-primary)] truncate">
-                    {{ cat.name }}
-                  </h2>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <h2 class="text-sm font-semibold text-[var(--text-primary)] truncate">
+                      {{ cat.name }}
+                    </h2>
+                    <span
+                      v-if="cat.subcategoryCount > 0"
+                      class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10.5px] font-medium bg-[var(--bg-canvas)] border border-hairline text-[var(--text-muted)] flex-shrink-0 tabular-nums"
+                    >
+                      {{ cat.subcategoryCount }}
+                      {{ cat.subcategoryCount === 1 ? 'subcategory' : 'subcategories' }}
+                    </span>
+                  </div>
                   <p class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs tabular-nums text-[var(--text-muted)] mt-0.5">
                     <span
                       :class="
@@ -559,14 +585,14 @@ watch(
                     <span>Limit {{ formatCurrency(cat.monthlyLimit ?? 0, currency) }}</span>
                   </p>
                 </div>
-              </div>
+              </button>
 
               <button
                 v-if="editingCategoryId !== cat.categoryId"
                 type="button"
                 :aria-label="`Edit ${cat.name} budget limit`"
-                class="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors duration-150"
-                @click="startEditing(cat)"
+                class="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors duration-150 flex-shrink-0"
+                @click.stop="startEditing(cat)"
               >
                 <PencilSquareIcon class="w-4 h-4" />
               </button>
@@ -637,7 +663,12 @@ watch(
             </form>
 
             <!-- Progress & Remaining Footer -->
-            <div v-else class="space-y-2.5">
+            <button
+              v-else
+              type="button"
+              class="group w-full text-left space-y-2.5 rounded-xl -m-1.5 p-1.5 hover:bg-[var(--bg-elevated)] transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60"
+              @click="openCategoryInsights(cat.categoryId)"
+            >
               <div class="flex items-center gap-2.5">
                 <div class="flex-1 h-2 rounded-full bg-[var(--bg-elevated)] overflow-hidden">
                   <div
@@ -677,20 +708,25 @@ watch(
                   {{ formatCurrency(Math.abs(cat.remaining ?? 0), currency) }} over
                 </span>
 
-                <span
-                  v-if="(cat.percentUsed ?? 0) >= 80 && (cat.percentUsed ?? 0) <= 100"
-                  class="text-[11px] font-medium text-amber-600 dark:text-amber-400"
-                >
-                  Near limit
-                </span>
-                <span
-                  v-else-if="(cat.percentUsed ?? 0) > 100"
-                  class="text-[11px] font-medium text-coral-600 dark:text-coral-400"
-                >
-                  Exceeded
-                </span>
+                <div class="flex items-center gap-1.5">
+                  <span
+                    v-if="(cat.percentUsed ?? 0) >= 80 && (cat.percentUsed ?? 0) <= 100"
+                    class="text-[11px] font-medium text-amber-600 dark:text-amber-400"
+                  >
+                    Near limit
+                  </span>
+                  <span
+                    v-else-if="(cat.percentUsed ?? 0) > 100"
+                    class="text-[11px] font-medium text-coral-600 dark:text-coral-400"
+                  >
+                    Exceeded
+                  </span>
+                  <ChevronRightIcon
+                    class="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] group-hover:translate-x-0.5 transition-all duration-150"
+                  />
+                </div>
               </div>
-            </div>
+            </button>
           </article>
         </div>
 
@@ -731,19 +767,35 @@ watch(
           <div
             v-for="cat in unbudgetedCategories"
             :key="cat.categoryId"
-            class="px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-[var(--bg-elevated)]/35 transition-colors duration-150"
+            class="px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-[var(--bg-elevated)] transition-colors duration-150"
           >
-            <div class="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              class="group flex items-center gap-3 min-w-0 flex-1 text-left rounded-xl -m-1.5 p-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60"
+              @click="insightsStore.open(cat.categoryId)"
+            >
               <UiCategoryIcon :icon="cat.icon" :color="cat.color" size="sm" />
-              <div class="min-w-0">
-                <p class="text-sm font-medium text-[var(--text-primary)] truncate">
-                  {{ cat.name }}
-                </p>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2 min-w-0">
+                  <p class="text-sm font-medium text-[var(--text-primary)] truncate">
+                    {{ cat.name }}
+                  </p>
+                  <span
+                    v-if="cat.subcategoryCount > 0"
+                    class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10.5px] font-medium bg-[var(--bg-canvas)] border border-hairline text-[var(--text-muted)] flex-shrink-0 tabular-nums"
+                  >
+                    {{ cat.subcategoryCount }}
+                    {{ cat.subcategoryCount === 1 ? 'subcategory' : 'subcategories' }}
+                  </span>
+                </div>
                 <p class="text-xs tabular-nums text-[var(--text-muted)]">
                   {{ formatCurrency(cat.spent, currency) }} spent in {{ monthStore.label }}
                 </p>
               </div>
-            </div>
+              <ChevronRightIcon
+                class="w-3.5 h-3.5 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] group-hover:translate-x-0.5 transition-all duration-150 flex-shrink-0"
+              />
+            </button>
 
             <!-- Inline "+ Set limit" form or trigger -->
             <form
@@ -794,7 +846,7 @@ watch(
               v-else
               type="button"
               class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium bg-[var(--bg-canvas)] hover:bg-[var(--bg-elevated)] border border-hairline hover:border-hairline-hover text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors duration-150"
-              @click="startSettingLimit(cat)"
+              @click.stop="startSettingLimit(cat)"
             >
               <PlusIcon class="w-3.5 h-3.5" />
               <span>Set limit</span>

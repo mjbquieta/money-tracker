@@ -90,7 +90,7 @@ async function handleSubmit() {
         Create your account
       </h1>
       <p class="text-sm text-[var(--text-secondary)] mt-1">
-        Set up your workspace in seconds — default categories are seeded automatically.
+        Set up your workspace in seconds. Default categories are seeded automatically.
       </p>
     </div>
 
@@ -238,7 +238,7 @@ async function handleSubmit() {
             :key="curr.code"
             :value="curr.code"
           >
-            {{ curr.code }} ({{ curr.symbol }}) — {{ curr.name }}
+            {{ curr.code }} ({{ curr.symbol }}) - {{ curr.name }}
           </option>
         </select>
       </div>

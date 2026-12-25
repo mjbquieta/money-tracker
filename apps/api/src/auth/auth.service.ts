@@ -161,7 +161,9 @@ export class AuthService {
       },
     });
 
-    const appUrl = this.configService.get('APP_URL', 'http://localhost:3000');
+    const appUrl = this.configService
+      .get<string>('APP_URL', 'http://localhost:3000')
+      .replace(/\/+$/, '');
     const resetUrl = `${appUrl}/auth/reset-password?token=${rawToken}`;
 
     // Fire-and-forget

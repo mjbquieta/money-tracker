@@ -1,27 +1,30 @@
 <script setup lang="ts">
 import {
+  BoltIcon,
   CalendarDaysIcon,
-  CheckIcon,
-  PlusIcon,
   TrashIcon,
   XMarkIcon,
 } from '@heroicons/vue/24/outline';
-import type { TransactionType } from '~/types';
+import type { TransactionSuggestion, TransactionType } from '~/types';
 import {
-  CATEGORY_COLORS,
-  CATEGORY_ICONS,
   SUPPORTED_CURRENCIES,
+  formatCategoryLabel,
+  formatCurrency,
   getLocalTodayString,
 } from '~/utils/format';
 
 const drawerStore = useTransactionDrawerStore();
+const insightsStore = useCategoryInsightsStore();
 const transactionStore = useTransactionStore();
 const categoryStore = useCategoryStore();
 const monthStore = useMonthStore();
 const authStore = useAuthStore();
 
 const amountInputRef = ref<HTMLInputElement | null>(null);
-const inlineCategoryInputRef = ref<HTMLInputElement | null>(null);
+const categoryPickerRef = ref<{
+  hasOpenInlineForm: boolean;
+  closeInlineForms: () => void;
+} | null>(null);
 
 const isEditing = computed(() => !!drawerStore.editingTransaction);
 
@@ -39,15 +42,7 @@ const deleting = ref(false);
 const error = ref<string | string[] | null>(null);
 const showDeleteConfirm = ref(false);
 
-// Inline "+ New" category creation state
-const showInlineCategory = ref(false);
-const creatingCategory = ref(false);
-const inlineCategoryError = ref<string | string[] | null>(null);
-const newCategory = reactive({
-  name: '',
-  color: CATEGORY_COLORS[0]!.hex,
-  icon: CATEGORY_ICONS[0].key as string,
-});
+const suggestions = ref<TransactionSuggestion[]>([]);
 
 const currencySymbol = computed(() => {
   const code = authStore.currency || 'USD';
@@ -63,12 +58,6 @@ const currencySymbol = computed(() => {
     return '$';
   }
 });
-
-const filteredCategories = computed(() =>
-  form.type === 'INCOME'
-    ? categoryStore.incomeCategories
-    : categoryStore.expenseCategories,
-);
 
 const parsedAmount = computed(() => {
   const cleaned = form.amount.replace(/,/g, '').trim();
@@ -89,44 +78,68 @@ const canSubmit = computed(() => {
   );
 });
 
-function parseHex(hex: string): [number, number, number] {
-  const cleaned = hex.replace(/^#/, '');
-  if (/^[0-9a-fA-F]{6}$/.test(cleaned)) {
-    return [
-      parseInt(cleaned.slice(0, 2), 16),
-      parseInt(cleaned.slice(2, 4), 16),
-      parseInt(cleaned.slice(4, 6), 16),
-    ];
-  }
-  return [148, 163, 184];
-}
-
-function getCategoryChipStyle(hex: string, selected: boolean) {
-  if (!selected) return {};
-  const [r, g, b] = parseHex(hex);
-  return {
-    backgroundColor: `rgba(${r}, ${g}, ${b}, 0.14)`,
-    borderColor: `rgba(${r}, ${g}, ${b}, 0.45)`,
-    color: hex,
-  };
-}
-
 function pickDefaultCategoryForType(type: TransactionType) {
-  const list =
+  const allForType =
     type === 'INCOME'
       ? categoryStore.incomeCategories
       : categoryStore.expenseCategories;
-  if (!list.some((c) => c.id === form.categoryId)) {
-    form.categoryId = list[0]?.id ?? '';
+  if (allForType.some((c) => c.id === form.categoryId)) {
+    return;
   }
+  const parents =
+    type === 'INCOME'
+      ? categoryStore.parentIncomeCategories
+      : categoryStore.parentExpenseCategories;
+  form.categoryId = parents[0]?.id ?? allForType[0]?.id ?? '';
+}
+
+async function loadSuggestions(type: TransactionType) {
+  if (isEditing.value || !drawerStore.isOpen) {
+    suggestions.value = [];
+    return;
+  }
+  const { data, stale } = await transactionStore.fetchSuggestions(type);
+  if (stale || isEditing.value || !drawerStore.isOpen) return;
+  suggestions.value = (data ?? []).slice(0, 6);
+}
+
+function formatSuggestionAmount(amount: number): string {
+  return formatCurrency(amount, authStore.currency || 'USD', {
+    minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function formatAmountForInput(amount: number): string {
+  if (!Number.isFinite(amount) || amount <= 0) return '';
+  return Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
+}
+
+function applySuggestion(suggestion: TransactionSuggestion) {
+  form.name = suggestion.name;
+  form.amount = formatAmountForInput(suggestion.amount);
+  form.categoryId = suggestion.categoryId;
+  error.value = null;
+}
+
+function isSuggestionActive(suggestion: TransactionSuggestion): boolean {
+  return (
+    form.categoryId === suggestion.categoryId &&
+    form.name.trim().toLowerCase() === suggestion.name.trim().toLowerCase() &&
+    Number.isFinite(parsedAmount.value) &&
+    Math.abs(parsedAmount.value - suggestion.amount) < 0.005
+  );
 }
 
 function setType(nextType: TransactionType) {
   if (form.type === nextType) return;
   form.type = nextType;
-  showInlineCategory.value = false;
-  inlineCategoryError.value = null;
+  categoryPickerRef.value?.closeInlineForms();
   pickDefaultCategoryForType(nextType);
+  if (!isEditing.value) {
+    suggestions.value = [];
+    void loadSuggestions(nextType);
+  }
 }
 
 function handleAmountInput(event: Event) {
@@ -143,51 +156,6 @@ function handleAmountInput(event: Event) {
   }
   form.amount = value;
   input.value = value;
-}
-
-function openInlineCategory() {
-  inlineCategoryError.value = null;
-  newCategory.name = '';
-  newCategory.color =
-    form.type === 'INCOME' ? '#10B981' : CATEGORY_COLORS[7]!.hex;
-  newCategory.icon = form.type === 'INCOME' ? 'banknotes' : 'tag';
-  showInlineCategory.value = true;
-  nextTick(() => {
-    inlineCategoryInputRef.value?.focus();
-  });
-}
-
-function cancelInlineCategory() {
-  showInlineCategory.value = false;
-  inlineCategoryError.value = null;
-}
-
-async function handleCreateCategory() {
-  const trimmedName = newCategory.name.trim();
-  if (!trimmedName || creatingCategory.value) return;
-
-  creatingCategory.value = true;
-  inlineCategoryError.value = null;
-
-  const { data, error: apiError } = await categoryStore.createCategory({
-    name: trimmedName,
-    type: form.type,
-    color: newCategory.color,
-    icon: newCategory.icon,
-  });
-
-  creatingCategory.value = false;
-
-  if (apiError) {
-    inlineCategoryError.value = apiError.message;
-    return;
-  }
-
-  if (data) {
-    form.categoryId = data.id;
-    showInlineCategory.value = false;
-    newCategory.name = '';
-  }
 }
 
 async function syncSummaryIfNeeded() {
@@ -281,8 +249,8 @@ function handleKeydown(event: KeyboardEvent) {
   if (!drawerStore.isOpen) return;
   if (event.key === 'Escape') {
     if (showDeleteConfirm.value) return;
-    if (showInlineCategory.value) {
-      cancelInlineCategory();
+    if (categoryPickerRef.value?.hasOpenInlineForm) {
+      categoryPickerRef.value.closeInlineForms();
       return;
     }
     handleClose();
@@ -295,17 +263,20 @@ watch(
     if (!import.meta.client) return;
 
     if (!open) {
-      document.body.style.overflow = '';
+      if (!insightsStore.isOpen) {
+        document.body.style.overflow = '';
+      }
       showDeleteConfirm.value = false;
-      showInlineCategory.value = false;
+      suggestions.value = [];
+      categoryPickerRef.value?.closeInlineForms();
       return;
     }
 
     document.body.style.overflow = 'hidden';
     error.value = null;
-    inlineCategoryError.value = null;
-    showInlineCategory.value = false;
     showDeleteConfirm.value = false;
+    suggestions.value = [];
+    categoryPickerRef.value?.closeInlineForms();
 
     const editing = drawerStore.editingTransaction;
     if (editing) {
@@ -323,6 +294,7 @@ watch(
       form.note = '';
       form.categoryId = '';
       pickDefaultCategoryForType(form.type);
+      void loadSuggestions(form.type);
     }
 
     if (categoryStore.categories.length === 0) {
@@ -346,7 +318,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown);
-  if (import.meta.client) {
+  if (import.meta.client && !insightsStore.isOpen) {
     document.body.style.overflow = '';
   }
 });
@@ -452,6 +424,42 @@ onUnmounted(() => {
                 </button>
               </div>
 
+              <!-- 1b. Quick-Fill Suggestions Strip (Create Mode Only) -->
+              <div
+                v-if="!isEditing && suggestions.length > 0"
+                class="space-y-2"
+              >
+                <div class="flex items-center gap-1.5">
+                  <BoltIcon class="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
+                  <span class="eyebrow">Quick-Fill</span>
+                </div>
+                <div class="flex items-center gap-1.5 overflow-x-auto pb-1">
+                  <button
+                    v-for="item in suggestions"
+                    :key="`${item.categoryId}:${item.name}`"
+                    type="button"
+                    :title="formatCategoryLabel(item.category)"
+                    :class="[
+                      'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs border flex-shrink-0 transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60',
+                      isSuggestionActive(item)
+                        ? 'bg-mint-500/15 border-mint-500/40 text-mint-600 dark:text-mint-400 font-semibold'
+                        : 'bg-[var(--bg-canvas)] border-hairline text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-hairline-hover font-medium',
+                    ]"
+                    @click="applySuggestion(item)"
+                  >
+                    <span
+                      class="w-1.5 h-1.5 rounded-full flex-shrink-0"
+                      :style="{ backgroundColor: item.category.color }"
+                    />
+                    <span class="max-w-[130px] truncate">{{ item.name }}</span>
+                    <span class="text-[var(--text-muted)]">·</span>
+                    <span class="tabular-nums text-[var(--text-primary)]">
+                      {{ formatSuggestionAmount(item.amount) }}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
               <!-- 2. Oversized Centered Tabular Amount Input -->
               <div
                 class="rounded-2xl bg-[var(--bg-canvas)] border border-hairline focus-within:border-hairline-hover px-4 py-5 transition-colors duration-150"
@@ -482,199 +490,19 @@ onUnmounted(() => {
                     autocomplete="off"
                     placeholder="0.00"
                     aria-label="Transaction amount"
-                    class="w-full max-w-[230px] bg-transparent text-center text-4xl sm:text-[42px] font-semibold tracking-tight tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/45 focus:outline-none"
+                    class="w-full max-w-[230px] bg-transparent text-center text-4xl sm:text-[42px] font-semibold tracking-tight tabular-nums text-[var(--text-primary)] placeholder:text-slate-400/60 dark:placeholder:text-slate-500/60 focus:outline-none"
                     @input="handleAmountInput"
                   />
                 </div>
               </div>
 
-              <!-- 3. Category Quick-Pick Chips + Inline "+ New" -->
-              <div>
-                <div class="flex items-center justify-between mb-2.5">
-                  <span class="eyebrow">Category</span>
-                  <span
-                    v-if="filteredCategories.length > 0"
-                    class="text-[11px] text-[var(--text-muted)] tabular-nums"
-                  >
-                    {{ filteredCategories.length }} available
-                  </span>
-                </div>
-
-                <!-- Loading skeleton -->
-                <div
-                  v-if="categoryStore.loading && filteredCategories.length === 0"
-                  class="flex flex-wrap gap-2"
-                >
-                  <div
-                    v-for="n in 5"
-                    :key="n"
-                    class="h-8 w-24 rounded-full bg-[var(--bg-elevated)] animate-pulse"
-                  />
-                </div>
-
-                <!-- Category chips -->
-                <div v-else class="flex flex-wrap gap-1.5">
-                  <button
-                    v-for="cat in filteredCategories"
-                    :key="cat.id"
-                    type="button"
-                    :class="[
-                      'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium border transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60',
-                      form.categoryId === cat.id
-                        ? 'font-semibold'
-                        : 'bg-[var(--bg-canvas)] border-hairline text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-hairline-hover',
-                    ]"
-                    :style="getCategoryChipStyle(cat.color, form.categoryId === cat.id)"
-                    @click="form.categoryId = cat.id"
-                  >
-                    <span
-                      class="w-2 h-2 rounded-full flex-shrink-0"
-                      :style="{ backgroundColor: cat.color }"
-                    />
-                    <span>{{ cat.name }}</span>
-                  </button>
-
-                  <!-- Inline "+ New" category chip -->
-                  <button
-                    type="button"
-                    :class="[
-                      'inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-medium border border-dashed transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-mint-500/60',
-                      showInlineCategory
-                        ? 'border-mint-500/50 bg-mint-500/10 text-mint-600 dark:text-mint-400'
-                        : 'border-hairline hover:border-hairline-hover text-[var(--text-muted)] hover:text-[var(--text-primary)]',
-                    ]"
-                    @click="showInlineCategory ? cancelInlineCategory() : openInlineCategory()"
-                  >
-                    <PlusIcon class="w-3.5 h-3.5" />
-                    <span>New</span>
-                  </button>
-                </div>
-
-                <!-- Inline New Category Panel -->
-                <Transition
-                  enter-active-class="transition duration-150 ease-out"
-                  enter-from-class="opacity-0 -translate-y-1"
-                  enter-to-class="opacity-100 translate-y-0"
-                  leave-active-class="transition duration-100 ease-in"
-                  leave-from-class="opacity-100 translate-y-0"
-                  leave-to-class="opacity-0 -translate-y-1"
-                >
-                  <div
-                    v-if="showInlineCategory"
-                    class="mt-3 p-3.5 rounded-xl bg-[var(--bg-canvas)] border border-hairline space-y-3"
-                  >
-                    <div class="flex items-center justify-between">
-                      <span class="text-xs font-semibold text-[var(--text-primary)]">
-                        New {{ form.type === 'INCOME' ? 'Income' : 'Expense' }} Category
-                      </span>
-                      <button
-                        type="button"
-                        class="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                        @click="cancelInlineCategory"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-
-                    <UiBaseAlert
-                      v-if="inlineCategoryError"
-                      type="error"
-                      :message="inlineCategoryError"
-                    />
-
-                    <input
-                      ref="inlineCategoryInputRef"
-                      v-model="newCategory.name"
-                      type="text"
-                      maxlength="40"
-                      placeholder="Category name (e.g. Coffee, Bonus)"
-                      class="w-full px-3 py-2 text-sm rounded-lg bg-[var(--bg-surface)] border border-hairline text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-mint-500/60"
-                      @keydown.enter.prevent="handleCreateCategory"
-                    />
-
-                    <!-- Color palette -->
-                    <div>
-                      <span class="block text-[10.5px] uppercase tracking-wider font-medium text-[var(--text-muted)] mb-1.5">
-                        Color
-                      </span>
-                      <div class="flex flex-wrap gap-1.5">
-                        <button
-                          v-for="c in CATEGORY_COLORS"
-                          :key="c.hex"
-                          type="button"
-                          :title="c.label"
-                          :aria-label="c.label"
-                          class="w-6 h-6 rounded-full flex items-center justify-center transition-transform duration-150 hover:scale-110 focus:outline-none"
-                          :class="
-                            newCategory.color === c.hex
-                              ? 'ring-2 ring-offset-2 ring-offset-[var(--bg-canvas)] ring-[var(--text-primary)]'
-                              : ''
-                          "
-                          :style="{ backgroundColor: c.hex }"
-                          @click="newCategory.color = c.hex"
-                        >
-                          <CheckIcon
-                            v-if="newCategory.color === c.hex"
-                            class="w-3 h-3 text-obsidian-950 stroke-[2.5]"
-                          />
-                        </button>
-                      </div>
-                    </div>
-
-                    <!-- Icon picker -->
-                    <div>
-                      <span class="block text-[10.5px] uppercase tracking-wider font-medium text-[var(--text-muted)] mb-1.5">
-                        Icon
-                      </span>
-                      <div class="grid grid-cols-6 gap-1.5">
-                        <button
-                          v-for="item in CATEGORY_ICONS"
-                          :key="item.key"
-                          type="button"
-                          :title="item.label"
-                          :aria-label="item.label"
-                          :class="[
-                            'p-1 rounded-lg flex items-center justify-center border transition-colors duration-150',
-                            newCategory.icon === item.key
-                              ? 'border-[var(--border-hairline-hover)] bg-[var(--bg-elevated)]'
-                              : 'border-transparent hover:bg-[var(--bg-elevated)]/60',
-                          ]"
-                          @click="newCategory.icon = item.key"
-                        >
-                          <UiCategoryIcon
-                            :icon="item.key"
-                            :color="newCategory.icon === item.key ? newCategory.color : '#94A3B8'"
-                            size="sm"
-                          />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div class="flex justify-end gap-2 pt-1">
-                      <button
-                        type="button"
-                        class="px-3 py-1.5 text-xs font-medium rounded-lg border border-hairline text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                        :disabled="creatingCategory"
-                        @click="cancelInlineCategory"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-mint-500 hover:bg-mint-400 text-obsidian-950 transition-colors duration-150 disabled:opacity-50"
-                        :disabled="creatingCategory || !newCategory.name.trim()"
-                        @click="handleCreateCategory"
-                      >
-                        <span
-                          v-if="creatingCategory"
-                          class="w-3 h-3 border-2 border-obsidian-950/30 border-t-obsidian-950 rounded-full animate-spin"
-                        />
-                        <span>Add category</span>
-                      </button>
-                    </div>
-                  </div>
-                </Transition>
-              </div>
+              <!-- 3. 2-Tier Category Picker -->
+              <UiCategoryPicker
+                ref="categoryPickerRef"
+                v-model="form.categoryId"
+                :type="form.type"
+                allow-create
+              />
 
               <!-- 4. Title / Merchant + Date -->
               <div class="grid grid-cols-1 sm:grid-cols-[1fr,156px] gap-3">

@@ -1,5 +1,9 @@
 import type { ApiError, ApiEnvelope, ApiErrorEnvelope, ApiResponseMeta } from '~/types';
 
+export interface ApiRequestOptions extends RequestInit {
+  optionalAuth?: boolean;
+}
+
 function resolveClientTimezone(): string {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -57,12 +61,29 @@ export function useApi() {
     return publicEndpoints.some((p) => endpoint.startsWith(p));
   }
 
-  async function ensureAuthToken(endpoint: string): Promise<{
+  async function ensureAuthToken(
+    endpoint: string,
+    optionalAuth = false,
+  ): Promise<{
     token: string | null;
     unauthorized: boolean;
   }> {
     let token = getAccessToken();
     const isPublic = isPublicEndpoint(endpoint);
+
+    if (optionalAuth) {
+      const hasSessionHint =
+        Boolean(token) || (import.meta.client && Boolean(localStorage.getItem('user')));
+
+      if (hasSessionHint && (!token || isTokenExpired())) {
+        token = await refreshAccessToken({ silent: true });
+      }
+
+      return {
+        token: token && !isTokenExpired() ? token : null,
+        unauthorized: false,
+      };
+    }
 
     if (!isPublic && (!token || isTokenExpired())) {
       const refreshed = await refreshAccessToken();
@@ -82,10 +103,11 @@ export function useApi() {
 
   async function request<T>(
     endpoint: string,
-    options: RequestInit = {},
+    options: ApiRequestOptions = {},
   ): Promise<{ data: T | null; error: ApiError | null; meta: ApiResponseMeta | null }> {
     try {
-      const { token, unauthorized } = await ensureAuthToken(endpoint);
+      const { optionalAuth = false, ...fetchOptions } = options;
+      const { token, unauthorized } = await ensureAuthToken(endpoint, optionalAuth);
       if (unauthorized) {
         return {
           data: null,
@@ -97,7 +119,7 @@ export function useApi() {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         'X-Timezone': resolveClientTimezone(),
-        ...(options.headers as Record<string, string>),
+        ...(fetchOptions.headers as Record<string, string>),
       };
 
       if (token) {
@@ -105,22 +127,58 @@ export function useApi() {
       }
 
       const response = await fetch(`${baseUrl}${endpoint}`, {
-        ...options,
+        ...fetchOptions,
         headers,
         credentials: 'include',
       });
 
       const isPublic = isPublicEndpoint(endpoint);
 
+      // For optionalAuth calls that sent a token and got 401, try one silent refresh,
+      // and fall back to an anonymous request so public endpoints still succeed.
+      if (response.status === 401 && optionalAuth && headers['Authorization']) {
+        const newToken = await refreshAccessToken({ silent: true });
+
+        if (newToken) {
+          headers['Authorization'] = `Bearer ${newToken}`;
+          const retryResponse = await fetch(`${baseUrl}${endpoint}`, {
+            ...fetchOptions,
+            headers,
+            credentials: 'include',
+          });
+
+          if (retryResponse.status !== 401) {
+            if (retryResponse.status === 204) {
+              return { data: null, error: null, meta: null };
+            }
+            const retryJson = await retryResponse.json();
+            return parseResponse<T>(retryJson, retryResponse.ok);
+          }
+        }
+
+        const { Authorization: _removed, ...anonymousHeaders } = headers;
+        const anonResponse = await fetch(`${baseUrl}${endpoint}`, {
+          ...fetchOptions,
+          headers: anonymousHeaders,
+          credentials: 'include',
+        });
+
+        if (anonResponse.status === 204) {
+          return { data: null, error: null, meta: null };
+        }
+        const anonJson = await anonResponse.json();
+        return parseResponse<T>(anonJson, anonResponse.ok);
+      }
+
       // On 401 for protected endpoints, attempt token refresh and retry once
-      if (response.status === 401 && !isPublic) {
+      if (response.status === 401 && !isPublic && !optionalAuth) {
         const newToken = await refreshAccessToken();
 
         if (newToken) {
           headers['Authorization'] = `Bearer ${newToken}`;
 
           const retryResponse = await fetch(`${baseUrl}${endpoint}`, {
-            ...options,
+            ...fetchOptions,
             headers,
             credentials: 'include',
           });
@@ -217,8 +275,11 @@ export function useApi() {
     URL.revokeObjectURL(url);
   }
 
-  function get<T>(endpoint: string) {
-    return request<T>(endpoint, { method: 'GET' });
+  function get<T>(endpoint: string, options?: { optionalAuth?: boolean }) {
+    return request<T>(endpoint, {
+      method: 'GET',
+      optionalAuth: options?.optionalAuth,
+    });
   }
 
   function post<T>(endpoint: string, body?: unknown) {

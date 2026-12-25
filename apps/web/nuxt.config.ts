@@ -18,7 +18,7 @@ export default defineNuxtConfig({
         {
           name: 'description',
           content:
-            'Prospera — calm, continuous personal cashflow tracking for monthly budgets, activity, and automated recurring finances.',
+            'Prospera: calm, continuous personal cashflow tracking for monthly budgets, activity, and automated recurring finances.',
         },
         { name: 'theme-color', content: '#0B0E14' },
       ],
@@ -70,7 +70,7 @@ export default defineNuxtConfig({
       name: 'Prospera',
       short_name: 'Prospera',
       description:
-        'Personal cashflow management — track income, expenses, budgets, and recurring bills.',
+        'Personal cashflow management to track income, expenses, budgets, and recurring bills.',
       theme_color: '#0B0E14',
       background_color: '#0B0E14',
       display: 'standalone',
@@ -95,7 +95,7 @@ export default defineNuxtConfig({
       ],
     },
     workbox: {
-      navigateFallback: '/',
+      navigateFallback: null,
       globPatterns: ['**/*.{js,css,html,png,svg,ico,woff2}'],
       runtimeCaching: [
         {

@@ -19,6 +19,7 @@ export function createTestCategory(overrides: Record<string, unknown> = {}) {
   return {
     id: randomUUID(),
     userId: randomUUID(),
+    parentId: null,
     name: `Category ${Date.now()}`,
     type: 'EXPENSE',
     color: '#34D399',
@@ -93,6 +94,33 @@ export function createTestRefreshToken(
     isRevoked: false,
     expiresAt,
     lastUsedAt: null,
+    createdAt: new Date(),
+    ...overrides,
+  };
+}
+
+export function createTestFeatureRequest(
+  overrides: Record<string, unknown> = {},
+) {
+  return {
+    id: randomUUID(),
+    title: 'Test Feature Request',
+    description: 'Detailed description of a helpful Prospera feature.',
+    status: 'REQUESTED',
+    area: 'CORE',
+    userId: randomUUID(),
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+export function createTestFeatureVote(overrides: Record<string, unknown> = {}) {
+  return {
+    id: randomUUID(),
+    featureRequestId: randomUUID(),
+    userId: randomUUID(),
     createdAt: new Date(),
     ...overrides,
   };
