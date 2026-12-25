@@ -38,7 +38,7 @@ export class MailService {
     try {
       await this.mailerService.sendMail({
         to: email,
-        subject: 'Reset Your Password — Prospera',
+        subject: 'Reset Your Password | Prospera',
         template: 'reset-password',
         context: { name, resetUrl },
       });

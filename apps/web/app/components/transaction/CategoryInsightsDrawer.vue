@@ -140,7 +140,7 @@ function getTrendBarStyle(spent: number, isSelected: boolean) {
 }
 
 function formatCompactAmount(amount: number): string {
-  if (amount <= 0) return '—';
+  if (amount <= 0) return '-';
   return formatCurrency(amount, currency.value, {
     compact: true,
     maximumFractionDigits: 1,

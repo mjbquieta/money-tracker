@@ -570,7 +570,7 @@ async function handleChangePassword() {
 }
 
 function formatDate(dateString: string | undefined): string {
-  if (!dateString) return '—';
+  if (!dateString) return '-';
   return new Date(dateString).toLocaleDateString('en-US', {
     year: 'numeric',
     month: 'short',
@@ -707,7 +707,7 @@ onUnmounted(() => {
                 :key="curr.code"
                 :value="curr.code"
               >
-                {{ curr.symbol }} {{ curr.code }} — {{ curr.name }}
+                {{ curr.symbol }} {{ curr.code }} - {{ curr.name }}
               </option>
             </select>
           </div>
@@ -1151,20 +1151,20 @@ onUnmounted(() => {
           <div class="py-3 flex items-center justify-between gap-4">
             <span class="text-xs text-[var(--text-muted)]">Name</span>
             <span class="font-medium text-[var(--text-primary)]">
-              {{ authStore.user?.name || '—' }}
+              {{ authStore.user?.name || '-' }}
             </span>
           </div>
           <div class="py-3 flex items-center justify-between gap-4">
             <span class="text-xs text-[var(--text-muted)]">Username</span>
             <span class="font-medium text-[var(--text-primary)]">
-              {{ authStore.user?.username || '—' }}
+              {{ authStore.user?.username || '-' }}
             </span>
           </div>
           <div class="py-3 flex items-center justify-between gap-4">
             <span class="text-xs text-[var(--text-muted)]">Email</span>
             <div class="flex items-center gap-2 min-w-0">
               <span class="font-medium text-[var(--text-primary)] truncate">
-                {{ authStore.user?.email || '—' }}
+                {{ authStore.user?.email || '-' }}
               </span>
               <span
                 class="hidden sm:inline-flex px-2 py-0.5 text-[10.5px] font-medium rounded-full bg-[var(--bg-elevated)] border border-hairline text-[var(--text-muted)]"
@@ -1546,7 +1546,7 @@ onUnmounted(() => {
                   :disabled="isParentSelectLocked"
                   class="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[var(--bg-canvas)] border border-hairline text-[var(--text-primary)] focus:outline-none focus:border-mint-500/60 transition-colors duration-150 disabled:opacity-55 disabled:cursor-not-allowed"
                 >
-                  <option value="">None — Top-level</option>
+                  <option value="">None (Top-level)</option>
                   <option
                     v-for="parent in availableParentCategories"
                     :key="parent.id"

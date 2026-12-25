@@ -24,7 +24,7 @@ definePageMeta({
 });
 
 useHead({
-  title: 'Roadmap — Prospera',
+  title: 'Roadmap | Prospera',
   titleTemplate: '%s',
   meta: [
     {

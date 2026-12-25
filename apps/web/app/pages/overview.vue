@@ -332,7 +332,7 @@ watch(
           No transactions in {{ monthStore.label }}
         </h1>
         <p class="mt-2 text-sm text-[var(--text-secondary)] leading-relaxed">
-          Log income or expenses as they happen — your cashflow summary, category breakdown, and 6-month trend update automatically.
+          Log income or expenses as they happen, and your cashflow summary, category breakdown, and 6-month trend update automatically.
         </p>
 
         <div class="mt-6 flex flex-wrap items-center justify-center gap-3">

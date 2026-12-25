@@ -16,7 +16,7 @@ definePageMeta({
 });
 
 useHead({
-  title: 'Prospera — Continuous Personal Finance',
+  title: 'Prospera | Continuous Personal Finance',
   titleTemplate: '%s',
   meta: [
     {
@@ -1160,8 +1160,8 @@ const capabilities = [
                 Keep your monthly cashflow clear from day one.
               </h2>
               <p class="text-sm text-[var(--text-secondary)]">
-                Default categories are ready automatically — pick your currency
-                and log your first entry.
+                Default categories are ready automatically. Just pick your
+                currency and log your first entry.
               </p>
             </div>
 
