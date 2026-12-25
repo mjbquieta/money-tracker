@@ -7,6 +7,7 @@ import { MailService } from './mail.service';
 
 @Module({
   imports: [
+    ConfigModule,
     MailerModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
